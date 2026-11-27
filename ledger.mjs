@@ -10,10 +10,12 @@ PRAGMA foreign_keys=ON;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE NOT NULL, name TEXT NOT NULL, model TEXT, grade TEXT, flaws TEXT, location TEXT, image TEXT);
 CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY, day TEXT, source TEXT, freight INTEGER, extra INTEGER, note TEXT);
+CREATE TABLE IF NOT EXISTS purchase_reports(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS lots(id INTEGER PRIMARY KEY, purchase INTEGER REFERENCES purchases, product INTEGER REFERENCES products, qty INTEGER, price INTEGER, allocation INTEGER, available INTEGER, held INTEGER DEFAULT 0, inspection INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT NULL, day TEXT, buyer TEXT, type TEXT, amount INTEGER, buyer_freight INTEGER, fee INTEGER, extra INTEGER, note TEXT, status TEXT DEFAULT 'draft', completed TEXT, shipped TEXT, carrier TEXT, tracking TEXT, freight INTEGER DEFAULT 0, payer TEXT DEFAULT 'seller', subsidy INTEGER DEFAULT 0, shipping_note TEXT);
 CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders, lot INTEGER REFERENCES lots, qty INTEGER, cost INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS direct_shipments(order_id INTEGER PRIMARY KEY REFERENCES orders, platform TEXT NOT NULL, supplier_number TEXT, product_name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS order_deadlines(order_id INTEGER PRIMARY KEY REFERENCES orders, due TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS returns(id INTEGER PRIMARY KEY, line INTEGER REFERENCES lines, day TEXT, refund INTEGER, freight INTEGER, qty INTEGER, status TEXT, note TEXT, result TEXT, recovered INTEGER DEFAULT 0, inspected TEXT);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, entity TEXT, ref INTEGER, change TEXT);
 CREATE TABLE IF NOT EXISTS stock_movements(id INTEGER PRIMARY KEY, lot INTEGER REFERENCES lots, day TEXT, quantity INTEGER);
@@ -56,7 +58,12 @@ export function required(value) {
   return value.trim();
 }
 export const directPlatforms=['京东','淘宝','其他平台'];
-export const order = id => one('SELECT o.*,d.platform,d.supplier_number FROM orders o LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?',id);
+export const beijingMinute=(now=Date.now())=>new Date(now+8*60*60*1000).toISOString().slice(0,16);
+const autoCompleteTime="strftime('%Y-%m-%dT%H:%M',o.day||'T'||COALESCE(o.ordered_time,'23:59'),'+5 days','+10 minutes')";
+export const listOrders=()=>all(`SELECT o.*,d.platform,${autoCompleteTime} AS auto_complete_at FROM orders o
+  LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY o.id DESC`);
+export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCompleteTime} AS auto_complete_at FROM orders o
+  LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?`,id);
 export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
 export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
 function stock(lot,available,held,inspection,reason,day=today()) {
@@ -66,7 +73,7 @@ function stock(lot,available,held,inspection,reason,day=today()) {
   if(quantity) run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',lot,day,quantity);
   audit('批次',lot,reason+'，可售 '+available+'，占用 '+held+'，待检查 '+inspection);
 }
-export const purchaseRecord=id=>one('SELECT * FROM purchases WHERE id=?',id);
+export const purchaseRecord=id=>one('SELECT p.*,r.image AS report_image FROM purchases p LEFT JOIN purchase_reports r ON r.purchase_id=p.id WHERE p.id=?',id);
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
 export function purchase(form,editId) {
@@ -129,14 +136,15 @@ function kind(type) {
   return type;
 }
 export function createOrder(form) {
+  const [day,time]=orderDateTime(form.get('day'));
   const fulfillment=form.get('fulfillment')??'stock';
   check(['stock','direct'].includes(fulfillment),'请选择有效的发货方式');
   const direct=fulfillment==='direct';
   const lots=form.getAll('lot');
   const quantities=form.getAll('qty');
   if(!direct) check(lots.length>0 && lots.length<=100 && new Set(lots).size===lots.length,'请选择不同批次的订单明细');
-  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-    required(form.get('number')),date(form.get('day')),form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),money(form.get('fee')),money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null).lastInsertRowid);
+  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking,ordered_time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    required(form.get('number')),day,form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),money(form.get('fee')),money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null,time).lastInsertRowid);
   if(direct) {
     const platform=form.get('platform');
     check(directPlatforms.includes(platform),'请选择采购平台');
@@ -149,12 +157,25 @@ export function createOrder(form) {
   if(form.get('confirm')) changeOrder(id,'confirm',form);
   return id;
 }
+function orderDateTime(value,message='请选择有效的下单时间') {
+  check(/^\d{4}-\d{2}-\d{2}(?:T(?:[01]\d|2[0-3]):[0-5]\d)?$/.test(value??''),message);
+  return [date(value.slice(0,10)),value.slice(11)||null];
+}
+function orderedBeforeShipping(day,time,shipped,shippedTime) {
+  return day<shipped || (day===shipped && (!time||!shippedTime||time<=shippedTime));
+}
 export function changeOrder(id,action,form) {
   const item=order(id);
   check(item,'订单不存在');
   const usesStock=!item.platform && item.type==='sale';
   const updateStatus=status=>run('UPDATE orders SET status=? WHERE id=?',status,id);
-  if(action==='confirm') {
+  if(action==='ordered') {
+    const [day,time]=orderDateTime(form.get('day'));
+    check(time,'请填写下单时分');
+    check(!item.shipped||orderedBeforeShipping(day,time,item.shipped,item.shipped_time),'下单时间不能晚于发货时间');
+    run('UPDATE orders SET day=?,ordered_time=? WHERE id=?',day,time,id);
+    audit('订单',id,'修改下单时间 '+[item.day,item.ordered_time].filter(Boolean).join(' ')+' → '+day+' '+time);
+  } else if(action==='confirm') {
     check(item.status==='draft','只有待确认订单可以确认');
     if(usesStock) for(const line of lines(id)) stock(line.lot,-line.qty,line.qty,0,'确认订单 '+item.number);
     updateStatus('pending');
@@ -164,8 +185,9 @@ export function changeOrder(id,action,form) {
     updateStatus('cancelled');
   } else if(action==='shipping') {
     check(item.status==='pending'||item.shipped,'订单尚不能登记发货');
-    const day=date(form.get('day'));
-    check(day>=item.day && (!item.completed||day<=item.completed),'发货日期须在下单后、成交前');
+    const [day,enteredTime]=orderDateTime(form.get('day'),'请选择有效的发货时间');
+    const time=enteredTime??item.shipped_time;
+    check(orderedBeforeShipping(item.day,item.ordered_time,day,time) && (!item.completed||day<=item.completed),'发货时间须在下单后、成交前');
     const payer=form.get('payer');
     check(['seller','buyer','platform'].includes(payer),'请选择运费承担方');
     const freight=form.has('freight')?money(form.get('freight')):item.freight;
@@ -183,13 +205,16 @@ export function changeOrder(id,action,form) {
         run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?),(?,?,?)',line.lot,item.shipped,line.qty,line.lot,day,-line.qty);
       }
     }
-    run('UPDATE orders SET shipped=?,carrier=?,tracking=?,freight=?,payer=?,subsidy=?,shipping_note=? WHERE id=?',...values,id);
+    run('UPDATE orders SET shipped=?,carrier=?,tracking=?,freight=?,payer=?,subsidy=?,shipping_note=?,shipped_time=? WHERE id=?',...values,time,id);
+    if(item.shipped!==day || item.shipped_time!==time) run('DELETE FROM order_deadlines WHERE order_id=?',id);
+    if(item.shipped_time!==time) audit('订单',id,'发货时间 '+day+' '+time);
     audit('订单',id,'物流 '+JSON.stringify([item.shipped,item.carrier,item.tracking,item.freight,item.payer,item.subsidy,item.shipping_note])+' → '+JSON.stringify(values));
   } else if(action==='complete') {
     check(item.shipped && !item.completed,'只有已发货且未完成的订单可以确认成交');
     const day=date(form.get('day'));
     check(day>=item.shipped,'成交日期不得早于发货');
     run("UPDATE orders SET completed=?,status=CASE WHEN status='shipped' THEN 'completed' ELSE status END WHERE id=?",day,id);
+    run('DELETE FROM order_deadlines WHERE order_id=?',id);
   } else if(action==='type') {
     check(item.status!=='cancelled','已取消订单不能修改类型');
     const type=kind(form.get('type'));
@@ -209,6 +234,21 @@ export function changeOrder(id,action,form) {
     run('UPDATE orders SET type=? WHERE id=?',type,id);
     audit('订单',id,'类型 '+item.type+' → '+type+' '+(reason??''));
   } else throw new Error('未知操作');
+}
+export function completeDueOrders(now=Date.now()) {
+  const currentMinute=beijingMinute(now);
+  transaction(()=>{
+    const due=all(`SELECT o.id,o.shipped,${autoCompleteTime} AS due FROM orders o
+      WHERE o.status='shipped' AND o.completed IS NULL AND ${autoCompleteTime}<=?
+      AND o.shipped||'T'||COALESCE(o.shipped_time,'00:00')<=?`,currentMinute,currentMinute);
+    for(const item of due) {
+      const dueDay=item.due.slice(0,10);
+      const completedDay=item.shipped>dueDay?item.shipped:dueDay;
+      run("UPDATE orders SET completed=?,status='completed' WHERE id=?",completedDay,item.id);
+      run('DELETE FROM order_deadlines WHERE order_id=?',item.id);
+      audit('订单',item.id,'到期自动确认成交 '+item.due);
+    }
+  });
 }
 function refreshAfterSales(id) {
   const list=returns(id);
@@ -292,6 +332,12 @@ export function monthEndInventory(month) {
 }
 
 transaction(()=>{
+  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='shipped_time')) {
+    db.exec('ALTER TABLE orders ADD COLUMN shipped_time TEXT');
+  }
+  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='ordered_time')) {
+    db.exec('ALTER TABLE orders ADD COLUMN ordered_time TEXT');
+  }
   const migration='test-orders-keep-inventory';
   if(one('SELECT name FROM migrations WHERE name=?',migration)) return;
   for(const item of all("SELECT * FROM orders WHERE type='test' AND (status='pending' OR shipped IS NOT NULL)")) {

@@ -1,4 +1,4 @@
-import { all, today, order, lines, returns, report, inventoryValue, monthEndInventory, directPlatforms, testShippingCost } from './ledger.mjs';
+import { listOrders, all, today, order, lines, returns, report, inventoryValue, monthEndInventory, directPlatforms, testShippingCost, beijingMinute } from './ledger.mjs';
 
 export const escape = (value='') => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const h=escape;
@@ -50,9 +50,11 @@ export function inventory() {
   ]))))+card('登记商品',productForm('/inventory')));
 }
 function purchaseFields(p={}) {
+  const reportLink=p.report_image?`<a href="/images/${h(p.report_image)}">查看已上传报告</a>`:'';
   return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
-    amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note);
+    amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note)+
+    '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>';
 }
 function purchaseLine(products,b={}) {
   const readonly=b.linked?' readonly':'';
@@ -67,21 +69,22 @@ export function editPurchase(purchase,batches) {
   const details=batches.map(b=>`<div class="line"><strong>批次 ${b.id}${b.linked?'（已关联订单）':''}</strong>${purchaseLine(products,b)}</div>`).join('');
   return layout('编辑进货单',card('进货单 #'+purchase.id,
     (locked?'<p>已关联订单的批次明细和进货日期已锁定。</p>':'')+
-    form('/purchases/'+purchase.id+'/edit',purchaseFields({...purchase,locked})+'<div class="items">'+details+'</div>','保存修改')+
+    form('/purchases/'+purchase.id+'/edit',purchaseFields({...purchase,locked})+'<div class="items">'+details+'</div>','保存修改','enctype="multipart/form-data"')+
     '<p class="form-back"><a href="/purchases">取消并返回进货管理</a></p>'));
 }
 export function purchases() {
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.extra,i.note FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product ORDER BY b.id DESC`);
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
-    repeat(purchaseLine(products)),'确认入库'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
+    repeat(purchaseLine(products)),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
     card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','分摊','总运费','其他费用','备注','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.allocation),yuan(b.freight),yuan(b.extra),h(b.note),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));
 }
 function orderBadge(kind,label) {
   return `<span class="order-badge order-badge--${h(kind)}">${h(label)}</span>`;
 }
-function orderTable(items) {
-  const headers=['订单号','商品名称','订单日期','类型','发货方式','状态','成交金额','快递公司','快递单号','买家备注'];
+function orderTable(items,showDeadline=false) {
+  const headers=['订单号','商品名称','下单时间','类型','发货方式','状态','成交金额','快递公司','快递单号','买家备注'];
+  if(showDeadline) headers.splice(-1,0,'自动确认倒计时');
   const productName=id=>{
     const names=[...new Set(lines(id).map(line=>line.name).filter(Boolean))].join('、');
     return names?`<span class="order-product-name" title="${h(names)}">${h(names)}</span>`:'—';
@@ -89,11 +92,14 @@ function orderTable(items) {
   return table(headers,items.map(o=>row([
     link(o.id,o.number),
     productName(o.id),
-    h(o.day),
+    `<a href="/orders/${o.id}#ordered-time">${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</a>`,
     orderBadge(o.type,o.type==='sale'?'普通销售':'刷单'),
     h(o.platform?o.platform+'直发':'库存发货'),
     orderBadge(o.status,status[o.status]),
-    yuan(o.amount),h(o.carrier),h(o.tracking),h(o.buyer)
+    yuan(o.amount),h(o.carrier),h(o.tracking),
+    ...(showDeadline?[o.status==='shipped'&&o.auto_complete_at
+      ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—']:[]),
+    h(o.buyer)
   ])));
 }
 export function ordersPage() {
@@ -106,19 +112,26 @@ export function ordersPage() {
     select('采购平台','platform',directPlatforms.map(name=>[name,name]))+field('采购单号','supplier_number')+
     field('商品名称','direct_name','text','','required')+field('数量','direct_qty','number',1,'min="1" required')+
     field('采购总成本（含采购运费）','direct_cost','number','','min="0" step="0.01" required')+'</div></fieldset>';
-  return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、类型、买家、状态"')+orderTable(all('SELECT orders.*,d.platform FROM orders LEFT JOIN direct_shipments d ON d.order_id=orders.id ORDER BY orders.id DESC')))+
-    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+date('下单日期')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('平台手续费','fee')+amount('其他直接支出','extra')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
+  return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、类型、买家、状态"')+orderTable(listOrders(),true))+
+    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('平台手续费','fee')+amount('其他直接支出','extra')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
 }
 export function orderPage(id) {
   const o=order(id);
   const detail=lines(id);
   const endpoint='/orders/'+id;
   const action=(name,fields,label)=>form(endpoint+'/'+name,fields,label);
-  const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h(o.day)}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 手续费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
+  const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 手续费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
     (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
     (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
-  if(o.status==='pending'||o.shipped) sections.push(card('物流与快递成本',action('shipping',date('发货日期',o.shipped??today())+carrierSelect(o.carrier)+field('快递单号','tracking','text',o.tracking,'required')+amount('卖家实付快递成本','freight',o.freight)+select('承担方','payer',payers,o.payer)+amount('平台补贴','subsidy',o.subsidy)+field('快递备注','note','text',o.shipping_note),o.shipped?'更新物流':'确认发货')));
-  if(o.shipped && !o.completed) sections.push(card('确认成交',action('complete',date('成交日期'),'确认成交')));
+  sections.push('<section id="ordered-time"><h2>修改下单时间</h2>'+
+    action('ordered',field('下单时间（北京时间）','day','datetime-local',o.day+'T'+(o.ordered_time??'00:00'),'required'),'保存下单时间')+
+    '</section>');
+  if(o.status==='pending'||o.shipped) sections.push(card('物流与快递成本',action('shipping',field('发货时间（北京时间）','day','datetime-local',o.shipped?o.shipped+'T'+(o.shipped_time??'23:59'):beijingMinute(),'required')+carrierSelect(o.carrier)+field('快递单号','tracking','text',o.tracking,'required')+amount('卖家实付快递成本','freight',o.freight)+select('承担方','payer',payers,o.payer)+amount('平台补贴','subsidy',o.subsidy)+field('快递备注','note','text',o.shipping_note),o.shipped?'更新物流':'确认发货')));
+  if(o.shipped && !o.completed) {
+    const countdown=o.status==='shipped'&&o.auto_complete_at?
+      `<p class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}">自动确认时间（北京时间） <time datetime="${h(o.auto_complete_at)}+08:00">${h(o.auto_complete_at.replace('T',' '))}</time></p>`:'';
+    sections.push(card('确认成交',countdown+action('complete',date('成交日期'),'确认成交')));
+  }
   if(o.shipped) {
     const records=returns(id).map(r=>{
       const rid=`<input type="hidden" name="return_id" value="${r.id}">`;

@@ -38,17 +38,18 @@ async function formData(request) {
   }
   return new Request('http://localhost',{method:'POST',headers:{'Content-Type':request.headers['content-type']??'application/x-www-form-urlencoded'},body:Buffer.concat(chunks)}).formData();
 }
+async function saveImage(upload) {
+  if(!(upload instanceof File)||!upload.size) return null;
+  ledger.check(upload.size<=5*1024*1024,'图片上限为 5 MB');
+  const bytes=Buffer.from(await upload.arrayBuffer());
+  const image=randomUUID()+'.'+imageExtension(bytes);
+  writeFileSync(join(imageDir,image),bytes,{flag:'wx'});
+  return image;
+}
 async function saveProduct(form,id) {
   const name=ledger.required(form.get('name'));
   const sku=ledger.required(form.get('sku'));
-  const upload=form.get('image');
-  let image=null;
-  if(upload instanceof File && upload.size) {
-    ledger.check(upload.size<=5*1024*1024,'图片上限为 5 MB');
-    const bytes=Buffer.from(await upload.arrayBuffer());
-    image=randomUUID()+'.'+imageExtension(bytes);
-    writeFileSync(join(imageDir,image),bytes,{flag:'wx'});
-  }
+  const image=await saveImage(form.get('image'));
   let retiredImage;
   try {
     const fields=[sku,name,form.get('model'),form.get('grade'),form.get('flaws'),form.get('location')];
@@ -72,13 +73,32 @@ async function saveProduct(form,id) {
     catch(error) { console.error('Could not remove superseded product image',error); }
   }
 }
+async function savePurchase(form,id) {
+  const image=await saveImage(form.get('report_image'));
+  let previous;
+  try {
+    ledger.transaction(()=>{
+      const purchaseId=ledger.purchase(form,id);
+      if(!image) return;
+      previous=ledger.purchaseRecord(purchaseId).report_image;
+      ledger.run('INSERT INTO purchase_reports VALUES (?,?) ON CONFLICT(purchase_id) DO UPDATE SET image=excluded.image',purchaseId,image);
+    });
+  } catch(error) {
+    if(image) rmSync(join(imageDir,image),{force:true});
+    throw error;
+  }
+  if(previous) {
+    try { rmSync(join(imageDir,previous),{force:true}); }
+    catch(error) { console.error('Could not remove superseded purchase report',error); }
+  }
+}
 function csvCell(value) {
   let cell=String(value??'');
   if(typeof value==='string' && /^[\s]*[=+\-@\t\r]/.test(cell)) cell="'"+cell;
   return '"'+cell.replaceAll('"','""')+'"';
 }
 const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/purchases',view.purchases],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
-const orderActions=new Set(['confirm','cancel','shipping','complete','type']);
+const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered']);
 const returnActions=new Set(['add','receive','inspect','refund']);
 const host=process.env.HOST??'127.0.0.1';
 const port=Number(process.env.PORT??5179);
@@ -137,7 +157,7 @@ createServer(async (request,response)=>{
         return redirect(response,'/inventory');
       }
       if(path==='/purchases'||purchaseEditPath) {
-        ledger.transaction(()=>ledger.purchase(form,purchaseEditPath?Number(purchaseEditPath[1]):undefined));
+        await savePurchase(form,purchaseEditPath?Number(purchaseEditPath[1]):undefined);
         return redirect(response,'/purchases');
       }
       if(path==='/orders') {
@@ -161,4 +181,12 @@ createServer(async (request,response)=>{
     }
     send(response,400,view.layout('操作未完成','<section><p role="alert">'+view.escape(message)+'</p><button type="button" data-back>返回上一页</button></section>'));
   }
-}).listen(port,host,()=>console.log('ResellLedger listening on http://'+host+':'+port));
+}).listen(port,host,()=>{
+  function checkDeadlines() {
+    try { ledger.completeDueOrders(); }
+    catch(error) { console.error('自动确认成交检查失败',error); }
+  }
+  checkDeadlines();
+  setInterval(checkDeadlines,60_000).unref();
+  console.log('ResellLedger listening on http://'+host+':'+port);
+});

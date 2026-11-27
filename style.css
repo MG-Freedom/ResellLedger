@@ -31,7 +31,7 @@ button,.button{display:inline-block;cursor:pointer;background:#215f47;color:whit
 .order-badge--inspection { background:#f8e6ef; color:#803558; }
 .order-product-name {
   display:block;
-  max-width:218px;
+  max-width:150px;
   overflow:hidden;
   text-overflow:ellipsis;
   white-space:nowrap;
@@ -62,3 +62,4 @@ button,.button{display:inline-block;cursor:pointer;background:#215f47;color:whit
 .shipping-breakdown b { color:#173b2d; font-variant-numeric:tabular-nums; }
 .shipping-tile:hover .shipping-breakdown,
 .shipping-tile:focus .shipping-breakdown { display:block; }
+.order-countdown { color:#995000; font-weight:650; font-variant-numeric:tabular-nums; }

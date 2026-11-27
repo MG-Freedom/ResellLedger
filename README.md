@@ -16,14 +16,44 @@ npm.cmd start
 
 ## 部署到飞牛 NAS
 
-将项目源码完整复制到 NAS 的项目目录。在该目录执行：
+### 首次部署
+
+在飞牛安装并启动 Docker，然后通过 SSH 登录 NAS，将项目克隆到 `/vol1/1000/ResellLedger`。GitHub SSH 连接使用 NAS 已配置的密钥。 [GitHub SSH 配置说明](https://docs.github.com/en/authentication/connecting-to-github-with-ssh)
 
 ```sh
-docker compose up -d --build
+cd /vol1/1000
+git clone git@github.com:MG-Freedom/ResellLedger.git
 ```
 
-局域网打开 `http://<NAS IP>:5179/`。如需变更端口或数据路径，在 Compose 项目目录的 `.env` 中设置 `LEDGER_PORT` 或 `LEDGER_DATA_DIR`。目录中保存数据库和商品图片。迁移本机数据时先停止 Windows 上的应用，再把整个 `data` 目录复制到 NAS 挂载目录，随后启动 Compose。
+如果已经克隆成功，直接进入项目目录。迁移 Windows 上的账本时，先停止 Windows 上的应用，再把 `D:\code\ResellLedger\data` 整个复制到 `/vol1/1000/ResellLedger/data`，然后启动容器。
 
-备份时先执行 `docker compose stop`，复制整个数据目录到备份位置，再执行 `docker compose start`。恢复时先停止服务，将现有数据目录移到一旁留存，把备份目录复制到原挂载位置，然后启动并核对商品、订单和图片。更新应用时在备份后执行 `docker compose up -d --build`。
+```sh
+cd /vol1/1000/ResellLedger
+docker compose up -d --build
+docker compose ps
+```
 
-本地运行默认只监听回环地址。Compose 映射的端口供可信局域网使用。
+服务显示 `Up` 后，在同一局域网打开 `http://<NAS IP>:5179/`。应用免登录，请在可信局域网内访问。如需变更端口或数据路径，在项目目录的 `.env` 中设置 `LEDGER_PORT` 或 `LEDGER_DATA_DIR`。
+
+### 更新
+
+先将新版代码提交并推送到 GitHub 的 `main`，然后在 NAS 上执行：
+
+```sh
+cd /vol1/1000/ResellLedger
+git pull --ff-only && docker compose up -d --build
+docker compose ps
+```
+
+Git 忽略本地 `data` 和 `.env`。更新时保留数据目录。备份时先执行 `docker compose stop`，复制整个数据目录，然后执行 `docker compose start`。恢复时先停止服务，将现有目录移到一旁留存，再把备份复制回原挂载位置。启动后核对订单、库存和图片。
+
+### 构建时报镜像源 401
+
+如果日志显示从 `docker.fnnas.com` 获取 `node:24-bookworm-slim` 返回 `401 Unauthorized`，先在 NAS 上单独测试基础镜像能否拉取：
+
+```sh
+docker info
+docker pull node:24-bookworm-slim
+```
+
+如果拉取仍被该镜像源拒绝，在飞牛 Docker 设置中检查镜像加速器。NAS 可以直连 Docker Hub 时可移除返回 401 的加速器。也可以换成自己有权限使用的加速器。保存后重新拉取，成功后再运行 `docker compose up -d --build`。 [Docker 镜像加速器说明](https://docs.docker.com/docker-hub/image-library/mirror/)

@@ -1,4 +1,4 @@
-﻿document.addEventListener('click',event=>{
+document.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if(!button) return;
   if(button.hasAttribute('data-back')) history.back();
@@ -33,6 +33,37 @@ function updateFulfillment() {
 document.querySelector('select[name="fulfillment"]')?.addEventListener('change',updateFulfillment);
 window.addEventListener('pageshow',updateFulfillment);
 updateFulfillment();
+const orderCountdowns=[...document.querySelectorAll('[data-order-countdown]')].map(element=>({
+  element,
+  deadline:Date.parse(element.dataset.orderCountdown+'+08:00')
+})).filter(({deadline})=>Number.isFinite(deadline));
+if(orderCountdowns.length) {
+  function updateCountdowns() {
+    const now=Date.now();
+    let active=false;
+    for(const {element,deadline} of orderCountdowns) {
+      const compact=element.hasAttribute('data-countdown-compact');
+      const remaining=Math.ceil((deadline-now)/1000);
+      if(remaining<=0) {
+        element.textContent=compact?'等待自动确认':'已到期，等待系统自动确认成交';
+        continue;
+      }
+      const days=Math.floor(remaining/86400);
+      const hours=Math.floor(remaining%86400/3600);
+      const minutes=Math.floor(remaining%3600/60);
+      const seconds=remaining%60;
+      const display=`${days}天${hours}小时${minutes}分${seconds}秒`;
+      element.textContent=compact?display:'还剩 '+display+' 自动确认成交';
+      active=true;
+    }
+    return active;
+  }
+  if(updateCountdowns()) {
+    const timer=setInterval(()=>{
+      if(!updateCountdowns()) clearInterval(timer);
+    },1000);
+  }
+}
 document.querySelector('form[data-auto-submit]')?.addEventListener('change',event=>{
   event.currentTarget.requestSubmit();
 });
