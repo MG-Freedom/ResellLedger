@@ -1,0 +1,174 @@
+import { all, today, order, lines, returns, report, inventoryValue, monthEndInventory, directPlatforms, testShippingCost } from './ledger.mjs';
+
+export const escape = (value='') => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const h=escape;
+const yuan=n=>(Number(n??0)/100).toFixed(2);
+const status={draft:'待确认',pending:'待发货',shipped:'已发货',completed:'已完成',cancelled:'已取消',refund_open:'退款中',refunded:'已退款',inspection:'退货待检查'};
+const types=[['sale','普通销售'],['test','刷单']];
+const carriers=['京东快递','中通快递','顺丰快递','申通快递'];
+function carrierSelect(current='',optional=false) {
+  const names=carriers.includes(current)||!current?carriers:[...carriers,current];
+  const options=[['','请选择快递公司'],...names.map(name=>[name,name])];
+  return select('快递公司','carrier',options,current??'',!optional);
+}
+
+const payers=[['seller','卖家'],['buyer','买家'],['platform','平台补贴']];
+const field=(label,name,type='text',value='',attributes='')=>`<label>${label}<input type="${type}" name="${name}" value="${h(value)}" ${attributes}></label>`;
+const amount=(label,name,value=0)=>field(label,name,'number',yuan(value),'min="0" step="0.01"');
+const qty=(value=1)=>field('数量','qty','number',value,'min="1" required');
+const date=(label='日期',value=today())=>field(label,'day','date',value,'required');
+const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}>${h(title)}</option>`).join('')}</select></label>`;
+const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
+const card=(title,body)=>`<section><h2>${title}</h2>${body}</section>`;
+const row=values=>'<tr>'+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">暂无记录</p>';
+const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
+const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
+export function layout(title,body) {
+  const navigation=[['/','工作台'],['/inventory','商品库存'],['/purchases','进货管理'],['/orders','订单管理'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ResellLedger</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body><aside><a class="brand" href="/">鱼仓有数<small>ResellLedger</small></a><nav>${navigation.map(([path,label])=>`<a ${title===label?'aria-current="page"':''} href="${path}">${label}</a>`).join('')}</nav></aside><main><header><h1>${h(title)}</h1></header>${body}</main></body></html>`;
+}
+function productForm(action,p={}) {
+  const imageOptions=p.image?`<label>当前图片<a href="/images/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt="当前商品图片"></a></label><label class="checkbox"><input type="checkbox" name="remove_image">移除当前图片</label>`:'';
+  return form(action,field('商品名称','name','text',p.name,'required')+
+    field('内部编号','sku','text',p.sku,'required')+
+    field('型号','model','text',p.model)+field('成色','grade','text',p.grade)+
+    field('瑕疵描述','flaws','text',p.flaws)+field('存放位置','location','text',p.location)+
+    '<label>商品图片<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
+    imageOptions,'保存商品','enctype="multipart/form-data"');
+}
+export function editProduct(product) {
+  return layout('编辑商品',card(h(product.name),productForm('/inventory/'+product.id+'/edit',product)+
+    '<p class="form-back"><a href="/inventory">取消并返回商品库存</a></p>'));
+}
+export function inventory() {
+  const items=all(`SELECT p.*,COALESCE(SUM(b.available),0) AS available,COALESCE(SUM(b.held),0) AS held,COALESCE(SUM(b.inspection),0) AS inspection
+  FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id ORDER BY p.id DESC`);
+  return layout('商品库存',card('库存概览',field('搜索商品','search','search','','placeholder="名称、编号、成色" data-search')+table(['商品','内部编号','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
+    (p.image?`<a href="/images/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
+    `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
+  ]))))+card('登记商品',productForm('/inventory')));
+}
+function purchaseFields(p={}) {
+  return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
+    field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
+    amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note);
+}
+function purchaseLine(products,b={}) {
+  const readonly=b.linked?' readonly':'';
+  return select('商品','product',b.linked?products.filter(([id])=>id===b.product):products,b.product)+
+    field('数量','qty','number',b.qty??1,'min="1" required'+readonly)+
+    field('进货单价','price','number',yuan(b.price),'min="0" step="0.01"'+readonly)+
+    field('手动分摊（留空自动）','allocation','number',b.allocation===undefined?'':yuan(b.allocation),'min="0" step="0.01"'+readonly);
+}
+export function editPurchase(purchase,batches) {
+  const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
+  const locked=batches.some(b=>b.linked);
+  const details=batches.map(b=>`<div class="line"><strong>批次 ${b.id}${b.linked?'（已关联订单）':''}</strong>${purchaseLine(products,b)}</div>`).join('');
+  return layout('编辑进货单',card('进货单 #'+purchase.id,
+    (locked?'<p>已关联订单的批次明细和进货日期已锁定。</p>':'')+
+    form('/purchases/'+purchase.id+'/edit',purchaseFields({...purchase,locked})+'<div class="items">'+details+'</div>','保存修改')+
+    '<p class="form-back"><a href="/purchases">取消并返回进货管理</a></p>'));
+}
+export function purchases() {
+  const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
+  const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.extra,i.note FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product ORDER BY b.id DESC`);
+  return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
+    repeat(purchaseLine(products)),'确认入库'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
+    card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','分摊','总运费','其他费用','备注','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.allocation),yuan(b.freight),yuan(b.extra),h(b.note),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));
+}
+function orderBadge(kind,label) {
+  return `<span class="order-badge order-badge--${h(kind)}">${h(label)}</span>`;
+}
+function orderTable(items) {
+  const headers=['订单号','商品名称','订单日期','类型','发货方式','状态','成交金额','快递公司','快递单号','买家备注'];
+  const productName=id=>{
+    const names=[...new Set(lines(id).map(line=>line.name).filter(Boolean))].join('、');
+    return names?`<span class="order-product-name" title="${h(names)}">${h(names)}</span>`:'—';
+  };
+  return table(headers,items.map(o=>row([
+    link(o.id,o.number),
+    productName(o.id),
+    h(o.day),
+    orderBadge(o.type,o.type==='sale'?'普通销售':'刷单'),
+    h(o.platform?o.platform+'直发':'库存发货'),
+    orderBadge(o.status,status[o.status]),
+    yuan(o.amount),h(o.carrier),h(o.tracking),h(o.buyer)
+  ])));
+}
+export function ordersPage() {
+  const lots=all('SELECT b.*,p.sku,p.name FROM lots b JOIN products p ON p.id=b.product ORDER BY (b.available>0) DESC,b.id DESC');
+  const options=lots.map(b=>[b.id,`${b.name} · ${b.sku} · 批次 ${b.id}（可售 ${b.available}）`]);
+  const hasStock=options.length>0;
+  const modes=hasStock?[['stock','库存发货'],['direct','平台直发']]:[['direct','平台直发']];
+  const stockFields=hasStock?'<fieldset class="fulfillment" data-fulfillment="stock">'+repeat(select('商品批次','lot',options)+qty())+'</fieldset>':'';
+  const directFields='<fieldset class="fulfillment" data-fulfillment="direct"'+(hasStock?' hidden disabled':'')+'><div class="line">'+
+    select('采购平台','platform',directPlatforms.map(name=>[name,name]))+field('采购单号','supplier_number')+
+    field('商品名称','direct_name','text','','required')+field('数量','direct_qty','number',1,'min="1" required')+
+    field('采购总成本（含采购运费）','direct_cost','number','','min="0" step="0.01" required')+'</div></fieldset>';
+  return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、类型、买家、状态"')+orderTable(all('SELECT orders.*,d.platform FROM orders LEFT JOIN direct_shipments d ON d.order_id=orders.id ORDER BY orders.id DESC')))+
+    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+date('下单日期')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('平台手续费','fee')+amount('其他直接支出','extra')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
+}
+export function orderPage(id) {
+  const o=order(id);
+  const detail=lines(id);
+  const endpoint='/orders/'+id;
+  const action=(name,fields,label)=>form(endpoint+'/'+name,fields,label);
+  const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h(o.day)}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 手续费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
+    (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
+    (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
+  if(o.status==='pending'||o.shipped) sections.push(card('物流与快递成本',action('shipping',date('发货日期',o.shipped??today())+carrierSelect(o.carrier)+field('快递单号','tracking','text',o.tracking,'required')+amount('卖家实付快递成本','freight',o.freight)+select('承担方','payer',payers,o.payer)+amount('平台补贴','subsidy',o.subsidy)+field('快递备注','note','text',o.shipping_note),o.shipped?'更新物流':'确认发货')));
+  if(o.shipped && !o.completed) sections.push(card('确认成交',action('complete',date('成交日期'),'确认成交')));
+  if(o.shipped) {
+    const records=returns(id).map(r=>{
+      const rid=`<input type="hidden" name="return_id" value="${r.id}">`;
+      const next=r.status==='inspection' && o.type==='sale'?action('inspect',rid+field('恢复可售数量','good','number',r.qty,'min="0" max="'+r.qty+'" required')+field('检查结果','result','text','','required'),'完成检查'):
+        r.status==='open' && (o.type==='sale'||r.qty===0)?action(r.qty?'receive':'refund',rid,r.qty?'登记收货':'确认退款'):'';
+      return row([h(r.name),h(r.day),yuan(r.refund),yuan(r.freight),r.qty,({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.note),h(r.result),next]);
+    });
+    sections.push(card('售后记录',table(['商品','退款日期','退款','退货运费','退货数量','进度','备注','检查结果','操作'],records)));
+    sections.push(card('登记售后',action('add',select('商品','line',detail.map(l=>[l.id,l.lot?l.name+' · 批次 '+l.lot:l.name]))+date('退款日期')+amount('退款金额','refund')+amount('退货快递成本','freight')+(o.type==='sale'&&!o.platform?field('退货数量（仅退款填 0）','qty','number','0','min="0" required'):'<input type="hidden" name="qty" value="0">')+field('备注','note'),'登记售后')));
+  }
+  return layout('订单详情',sections.join(''));
+}
+export function afterSalesPage() {
+  return layout('售后管理',card('售后进度',table(['订单','商品','日期','退款','退货数量','进度','结果'],all(`SELECT r.*,o.number,o.id AS oid,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line JOIN orders o ON o.id=l.order_id LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY r.id DESC`).map(r=>row([link(r.oid,r.number),h(r.name),h(r.day),yuan(r.refund),r.qty,({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.result)])))));
+}
+export const metrics=(entries,key)=>entries.reduce((sum,e)=>sum+(e[key]??0),0);
+const tile=(name,value)=>`<div class="tile"><span>${name}</span><strong>${value}</strong></div>`;
+export function home() {
+  const month=today().slice(0,7);
+  const entries=report(month,'sale');
+  const waiting=all("SELECT orders.*,d.platform FROM orders LEFT JOIN direct_shipments d ON d.order_id=orders.id WHERE status='pending' ORDER BY id DESC");
+  const after=all("SELECT orders.*,d.platform FROM orders LEFT JOIN direct_shipments d ON d.order_id=orders.id WHERE status IN ('refund_open','inspection') ORDER BY id DESC");
+  const saleShipping=metrics(entries.filter(e=>e.label==='成交'),'shipping');
+  const testShipping=testShippingCost(month);
+  const netProfit=metrics(entries,'profit')-testShipping;
+  const profitTile=tile('本月已确认利润',(netProfit<0?'-':'')+'¥'+yuan(Math.abs(netProfit)));
+  const shippingTile=`<div class="tile shipping-tile" tabindex="0" aria-describedby="shipping-breakdown">
+    <span>本月快递成本</span><strong>¥${yuan(saleShipping+testShipping)}</strong>
+    <div class="shipping-breakdown" id="shipping-breakdown" role="tooltip">
+      <div>普通订单 <b>¥${yuan(saleShipping)}</b></div>
+      <div>刷单 <b>¥${yuan(testShipping)}</b></div>
+    </div>
+  </div>`;
+  return layout('工作台',`<div class="tiles">${tile('本月成交额','¥'+yuan(metrics(entries,'sales')))}${profitTile}${shippingTile}${tile('当前库存成本','¥'+yuan(inventoryValue()))}</div>`+
+    card('待发货（'+waiting.length+'）',orderTable(waiting))+card('待处理售后（'+after.length+'）',orderTable(after)));
+}
+export const columns=(type)=>type==='test'?[['sales','刷单金额'],['qty','商品数'],['shipping','快递成本']]:[['sales','成交额'],['refund','退款额'],['cost','商品成本'],['shipping','快递成本'],['fee','手续费'],['profit','利润']];
+export function reports(month,type) {
+  const entries=report(month,type);
+  const cols=columns(type);
+  const amounts=cols.map(([key,label])=>tile(label,key==='qty'?metrics(entries,key):'¥'+yuan(metrics(entries,key))));
+  if(type==='test') amounts.unshift(tile('刷单订单数',entries.length));
+  else {
+    const count=entries.filter(e=>e.label==='成交').length;
+    const net=metrics(entries,'sales')-metrics(entries,'refund');
+    amounts.push(tile('利润率',net?(metrics(entries,'profit')/net*100).toFixed(1)+'%':'—'),tile('客单价',count?'¥'+yuan(metrics(entries,'sales')/count):'—'),tile('月末库存成本','¥'+yuan(monthEndInventory(month))));
+  }
+  return layout('经营报表',card('筛选',`<form method="get" action="/reports" data-auto-submit><div class="fields">${field('月份','month','month',month,'required')}${select('订单类型','type',types,type)}</div><a class="button secondary" href="/export?month=${month}&amp;type=${type}">导出 CSV</a></form>`)+
+    `<div class="tiles">${amounts.join('')}</div>`+card('报表明细',table(['订单','日期','事项',...cols.map(c=>c[1])],entries.map(e=>row([link(e.id,e.number),h(e.day),e.label,...cols.map(([key])=>key==='qty'?(e[key]??0):yuan(e[key]))])))));
+}
+export function auditPage() {
+  return layout('操作记录',card('库存与订单变更',table(['时间','对象','记录编号','变更'],all('SELECT * FROM audit ORDER BY id DESC').map(a=>row([h(a.at)+' UTC',h(a.entity),a.ref,h(a.change)])))));
+}

@@ -1,0 +1,8 @@
+services:
+  ledger:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${LEDGER_PORT:-5179}:5179"
+    volumes:
+      - "${LEDGER_DATA_DIR:-./data}:/data"

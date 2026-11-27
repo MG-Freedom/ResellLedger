@@ -1,0 +1,323 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+export const data = process.env.DATA_DIR ?? 'data';
+mkdirSync(data, {recursive:true});
+export const db = new DatabaseSync(join(data, 'ledger.sqlite'));
+db.exec(`
+PRAGMA foreign_keys=ON;
+PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE NOT NULL, name TEXT NOT NULL, model TEXT, grade TEXT, flaws TEXT, location TEXT, image TEXT);
+CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY, day TEXT, source TEXT, freight INTEGER, extra INTEGER, note TEXT);
+CREATE TABLE IF NOT EXISTS lots(id INTEGER PRIMARY KEY, purchase INTEGER REFERENCES purchases, product INTEGER REFERENCES products, qty INTEGER, price INTEGER, allocation INTEGER, available INTEGER, held INTEGER DEFAULT 0, inspection INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT NULL, day TEXT, buyer TEXT, type TEXT, amount INTEGER, buyer_freight INTEGER, fee INTEGER, extra INTEGER, note TEXT, status TEXT DEFAULT 'draft', completed TEXT, shipped TEXT, carrier TEXT, tracking TEXT, freight INTEGER DEFAULT 0, payer TEXT DEFAULT 'seller', subsidy INTEGER DEFAULT 0, shipping_note TEXT);
+CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders, lot INTEGER REFERENCES lots, qty INTEGER, cost INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS direct_shipments(order_id INTEGER PRIMARY KEY REFERENCES orders, platform TEXT NOT NULL, supplier_number TEXT, product_name TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS returns(id INTEGER PRIMARY KEY, line INTEGER REFERENCES lines, day TEXT, refund INTEGER, freight INTEGER, qty INTEGER, status TEXT, note TEXT, result TEXT, recovered INTEGER DEFAULT 0, inspected TEXT);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, at TEXT DEFAULT CURRENT_TIMESTAMP, entity TEXT, ref INTEGER, change TEXT);
+CREATE TABLE IF NOT EXISTS stock_movements(id INTEGER PRIMARY KEY, lot INTEGER REFERENCES lots, day TEXT, quantity INTEGER);
+CREATE TABLE IF NOT EXISTS migrations(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY CHECK(id=1), password TEXT NOT NULL);
+`);
+export const all = (sql,...args) => db.prepare(sql).all(...args);
+export const one = (sql,...args) => db.prepare(sql).get(...args);
+export const run = (sql,...args) => db.prepare(sql).run(...args);
+export function transaction(action) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = action();
+    db.exec('COMMIT');
+    return result;
+  } catch(error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+export const today = () => new Intl.DateTimeFormat('sv-SE',{timeZone:process.env.TZ ?? 'Asia/Shanghai'}).format();
+export const audit = (entity,ref,change) => run('INSERT INTO audit(entity,ref,change) VALUES (?,?,?)',entity,ref,change);
+export function check(condition,message) { if (!condition) throw new Error(message); }
+export function integer(value,minimum=0) {
+  check(/^\d+$/.test(String(value)) && Number(value)>=minimum && Number(value)<=1000000,'请输入有效数量');
+  return Number(value);
+}
+export function money(value='') {
+  const input = String(value || '0');
+  check(/^\d{1,8}(\.\d{1,2})?$/.test(input),'金额须为非负数，最多两位小数');
+  return Math.round(Number(input)*100);
+}
+export function date(value) {
+  const parsed = new Date(value);
+  check(/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(+parsed) && parsed.toISOString().slice(0,10)===value,'请选择有效日期');
+  return value;
+}
+export function required(value) {
+  check(value?.trim(),'请填写必填信息');
+  return value.trim();
+}
+export const directPlatforms=['京东','淘宝','其他平台'];
+export const order = id => one('SELECT o.*,d.platform,d.supplier_number FROM orders o LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?',id);
+export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
+export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
+function stock(lot,available,held,inspection,reason,day=today()) {
+  const result = run('UPDATE lots SET available=available+?,held=held+?,inspection=inspection+? WHERE id=? AND available+?>=0 AND held+?>=0 AND inspection+?>=0',available,held,inspection,lot,available,held,inspection);
+  check(result.changes,'库存不足或状态已经变更');
+  const quantity=available+held+inspection;
+  if(quantity) run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',lot,day,quantity);
+  audit('批次',lot,reason+'，可售 '+available+'，占用 '+held+'，待检查 '+inspection);
+}
+export const purchaseRecord=id=>one('SELECT * FROM purchases WHERE id=?',id);
+export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
+  FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
+export function purchase(form,editId) {
+  const existing=editId===undefined?null:purchaseRecord(editId);
+  check(editId===undefined||existing,'进货单不存在');
+  const batches=existing?purchaseLots(editId):[];
+  const ids = form.getAll('product');
+  check(ids.length>0 && ids.length<=100,'请填写进货明细');
+  const quantities = form.getAll('qty').map(value=>integer(value,1));
+  const prices = form.getAll('price').map(money);
+  const overrides = form.getAll('allocation');
+  const freight = money(form.get('freight'));
+  const extra = money(form.get('extra'));
+  const day=date(form.get('day'));
+  const source=required(form.get('source'));
+  const note=form.get('note');
+  check(quantities.length===ids.length && prices.length===ids.length && overrides.length===ids.length,'进货明细不完整');
+  if(existing) {
+    check(ids.length===batches.length,'请按原批次修改进货明细');
+    check(!batches.some(b=>b.linked)||day===existing.day,'关联订单后不能修改进货日期');
+  }
+  const weights = quantities.map((qty,i)=>qty*prices[i]);
+  const fixed = overrides.reduce((sum,value)=>sum+(value===''?0:money(value)),0);
+  const automatic = ids.map((_,i)=>i).filter(i=>overrides[i]==='');
+  const totalWeight = automatic.reduce((sum,i)=>sum+weights[i],0);
+  check(fixed<=freight+extra && (automatic.length || fixed===freight+extra),'手动分摊合计须匹配运费和其他费用');
+  let assigned=0;
+  let weight=0;
+  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note) VALUES (?,?,?,?,?)',day,source,freight,extra,note).lastInsertRowid);
+  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=? WHERE id=?',day,source,freight,extra,note,id);
+  ids.forEach((product,i)=>{
+    let allocation;
+    if(overrides[i]==='') {
+      weight+=totalWeight?weights[i]:1;
+      const target=Math.round((freight+extra-fixed)*(weight/(totalWeight||automatic.length)));
+      allocation=target-assigned;
+      assigned=target;
+    } else allocation=money(overrides[i]);
+    const productId=integer(product,1);
+    const qty=quantities[i];
+    const price=prices[i];
+    const batch=batches[i];
+    if(!batch) {
+      const lot=Number(run('INSERT INTO lots(purchase,product,qty,price,allocation,available) VALUES (?,?,?,?,?,?)',id,productId,qty,price,allocation,0).lastInsertRowid);
+      stock(lot,qty,0,0,'进货单 #'+id,day);
+      return;
+    }
+    if(batch.product===productId && batch.qty===qty && batch.price===price && batch.allocation===allocation && existing.day===day) return;
+    check(!batch.linked,'已关联订单的批次不能修改商品、数量、单价或分摊');
+    run('UPDATE lots SET product=?,qty=?,price=?,allocation=? WHERE id=?',productId,qty,price,allocation,batch.id);
+    stock(batch.id,qty-batch.qty,0,0,'修改进货单 #'+id,day);
+    run('DELETE FROM stock_movements WHERE lot=?',batch.id);
+    run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',batch.id,day,qty);
+  });
+  if(existing) audit('进货单',id,'修改进货单');
+  return id;
+}
+function kind(type) {
+  check(['sale','test'].includes(type),'无效订单类型');
+  return type;
+}
+export function createOrder(form) {
+  const fulfillment=form.get('fulfillment')??'stock';
+  check(['stock','direct'].includes(fulfillment),'请选择有效的发货方式');
+  const direct=fulfillment==='direct';
+  const lots=form.getAll('lot');
+  const quantities=form.getAll('qty');
+  if(!direct) check(lots.length>0 && lots.length<=100 && new Set(lots).size===lots.length,'请选择不同批次的订单明细');
+  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+    required(form.get('number')),date(form.get('day')),form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),money(form.get('fee')),money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null).lastInsertRowid);
+  if(direct) {
+    const platform=form.get('platform');
+    check(directPlatforms.includes(platform),'请选择采购平台');
+    run('INSERT INTO direct_shipments VALUES (?,?,?,?)',id,platform,form.get('supplier_number')?.trim(),required(form.get('direct_name')));
+    const cost=money(required(form.get('direct_cost')));
+    run('INSERT INTO lines(order_id,qty,cost) VALUES (?,?,?)',id,integer(form.get('direct_qty'),1),cost);
+  } else {
+    lots.forEach((lot,i)=>run('INSERT INTO lines(order_id,lot,qty) VALUES (?,?,?)',id,integer(lot,1),integer(quantities[i],1)));
+  }
+  if(form.get('confirm')) changeOrder(id,'confirm',form);
+  return id;
+}
+export function changeOrder(id,action,form) {
+  const item=order(id);
+  check(item,'订单不存在');
+  const usesStock=!item.platform && item.type==='sale';
+  const updateStatus=status=>run('UPDATE orders SET status=? WHERE id=?',status,id);
+  if(action==='confirm') {
+    check(item.status==='draft','只有待确认订单可以确认');
+    if(usesStock) for(const line of lines(id)) stock(line.lot,-line.qty,line.qty,0,'确认订单 '+item.number);
+    updateStatus('pending');
+  } else if(action==='cancel') {
+    check(['draft','pending'].includes(item.status),'只有未发货订单可以取消');
+    if(item.status==='pending' && usesStock) for(const line of lines(id)) stock(line.lot,line.qty,-line.qty,0,'取消订单 '+item.number);
+    updateStatus('cancelled');
+  } else if(action==='shipping') {
+    check(item.status==='pending'||item.shipped,'订单尚不能登记发货');
+    const day=date(form.get('day'));
+    check(day>=item.day && (!item.completed||day<=item.completed),'发货日期须在下单后、成交前');
+    const payer=form.get('payer');
+    check(['seller','buyer','platform'].includes(payer),'请选择运费承担方');
+    const freight=form.has('freight')?money(form.get('freight')):item.freight;
+    const values=[day,required(form.get('carrier')),required(form.get('tracking')),freight,payer,money(form.get('subsidy')),form.get('note')];
+    if(item.status==='pending') {
+      if(usesStock) for(const line of lines(id)) {
+        stock(line.lot,0,-line.qty,0,'发货 '+item.number,day);
+        const cost=line.qty*line.price+Math.round(line.qty*line.allocation/line.batch_qty);
+        run('UPDATE lines SET cost=? WHERE id=?',cost,line.id);
+      }
+      updateStatus('shipped');
+    }
+    if(usesStock && item.shipped && item.shipped!==day) {
+      for(const line of lines(id)) {
+        run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?),(?,?,?)',line.lot,item.shipped,line.qty,line.lot,day,-line.qty);
+      }
+    }
+    run('UPDATE orders SET shipped=?,carrier=?,tracking=?,freight=?,payer=?,subsidy=?,shipping_note=? WHERE id=?',...values,id);
+    audit('订单',id,'物流 '+JSON.stringify([item.shipped,item.carrier,item.tracking,item.freight,item.payer,item.subsidy,item.shipping_note])+' → '+JSON.stringify(values));
+  } else if(action==='complete') {
+    check(item.shipped && !item.completed,'只有已发货且未完成的订单可以确认成交');
+    const day=date(form.get('day'));
+    check(day>=item.shipped,'成交日期不得早于发货');
+    run("UPDATE orders SET completed=?,status=CASE WHEN status='shipped' THEN 'completed' ELSE status END WHERE id=?",day,id);
+  } else if(action==='type') {
+    check(item.status!=='cancelled','已取消订单不能修改类型');
+    const type=kind(form.get('type'));
+    if(item.type===type) return;
+    const reason=item.shipped?required(form.get('reason')):form.get('reason');
+    const direction=type==='sale'?-1:1;
+    if(!item.platform && item.shipped) {
+      check(!returns(id).some(r=>r.qty>0),'已有实物退货记录的订单不能修改类型');
+      for(const line of lines(id)) {
+        stock(line.lot,direction*line.qty,0,0,'变更订单类型 '+item.number,item.shipped);
+        const cost=type==='sale'?line.qty*line.price+Math.round(line.qty*line.allocation/line.batch_qty):0;
+        run('UPDATE lines SET cost=? WHERE id=?',cost,line.id);
+      }
+    } else if(!item.platform && item.status==='pending') {
+      for(const line of lines(id)) stock(line.lot,direction*line.qty,-direction*line.qty,0,'变更订单类型 '+item.number);
+    }
+    run('UPDATE orders SET type=? WHERE id=?',type,id);
+    audit('订单',id,'类型 '+item.type+' → '+type+' '+(reason??''));
+  } else throw new Error('未知操作');
+}
+function refreshAfterSales(id) {
+  const list=returns(id);
+  const status=list.some(r=>r.status==='inspection')?'inspection':list.some(r=>r.status==='open')?'refund_open':'refunded';
+  run('UPDATE orders SET status=? WHERE id=?',status,id);
+}
+export function afterSales(id,action,form) {
+  const item=order(id);
+  check(item?.shipped,'只有已发货订单才能登记售后');
+  if(action==='add') {
+    const line=lines(id).find(line=>line.id===integer(form.get('line'),1));
+    check(line,'请选择订单中的商品');
+    const qty=integer(form.get('qty'));
+    check((item.type==='sale'&&!item.platform)||qty===0,'平台直发和刷单仅支持退款记录');
+    const previous=returns(id);
+    const reserved=previous.filter(r=>r.line===line.id).reduce((sum,r)=>sum+r.qty,0);
+    check(qty+reserved<=line.qty,'退货数量超出已发货数量');
+    const refund=money(form.get('refund'));
+    check(previous.reduce((sum,r)=>sum+r.refund,0)+refund<=item.amount+item.buyer_freight,'累计退款超出订单收款');
+    const day=date(form.get('day'));
+    check(day>=item.shipped,'退款日期不得早于发货');
+    run('INSERT INTO returns(line,day,refund,freight,qty,status,note) VALUES (?,?,?,?,?,?,?)',line.id,day,refund,money(form.get('freight')),qty,'open',form.get('note'));
+  } else {
+    const r=returns(id).find(r=>r.id===integer(form.get('return_id'),1));
+    check(r,'售后单不存在');
+    const line=lines(id).find(line=>line.id===r.line);
+    if(action==='receive') {
+      check(item.type==='sale','刷单售后仅支持退款记录');
+      check(r.status==='open' && r.qty>0,'只有待处理退货可以收货');
+      stock(line.lot,0,0,r.qty,'售后 #'+r.id+' 收货');
+      run("UPDATE returns SET status='inspection' WHERE id=?",r.id);
+    } else if(action==='inspect') {
+      check(item.type==='sale','刷单售后仅支持退款记录');
+      check(r.status==='inspection','请先登记收货');
+      const good=integer(form.get('good'));
+      check(good<=r.qty,'恢复可售数量不能超过退回数量');
+      stock(line.lot,good,0,-r.qty,'售后 #'+r.id+' 检查，损耗 '+(r.qty-good));
+      const prior=returns(id).filter(entry=>entry.line===line.id && entry.status==='closed' && entry.result!==null).reduce((sum,entry)=>sum+Number(entry.result.split('件')[0]),0);
+      const recovered=Math.round((prior+good)*line.cost/line.qty)-Math.round(prior*line.cost/line.qty);
+      run("UPDATE returns SET status='closed',result=?,recovered=?,inspected=? WHERE id=?",good+'件可售，'+(r.qty-good)+'件损耗。'+required(form.get('result')),recovered,today(),r.id);
+    } else if(action==='refund') {
+      check(r.status==='open'&&r.qty===0,'该售后需完成收货检查');
+      run("UPDATE returns SET status='closed' WHERE id=?",r.id);
+    } else throw new Error('未知售后操作');
+  }
+  refreshAfterSales(id);
+}
+
+export function testShippingCost(month) {
+  return one(`SELECT COALESCE(SUM(freight),0) AS total FROM orders
+    WHERE type='test' AND shipped LIKE ? AND payer<>'buyer'`,month+'-%').total;
+}
+
+export function report(month,type) {
+  const entries=[];
+  const matches=day=>day?.startsWith(month);
+  const add=(o,day,label,values)=>entries.push({number:o.number,id:o.id,day,label,...values});
+  for(const o of all('SELECT * FROM orders WHERE type=? ORDER BY id DESC',type)) {
+    const detail=lines(o.id);
+    if(type==='test') {
+      if(matches(o.day)&&o.status!=='cancelled') add(o,o.day,'刷单',{sales:o.amount,qty:detail.reduce((sum,l)=>sum+l.qty,0),shipping:o.freight});
+      continue;
+    }
+    if(!o.completed) continue;
+    const cost=detail.reduce((sum,l)=>sum+l.cost,0);
+    const shipping=o.payer==='buyer'?0:o.freight;
+    const sales=o.amount+o.buyer_freight;
+    if(matches(o.completed)) add(o,o.completed,'成交',{sales,cost,shipping,fee:o.fee,profit:sales+o.subsidy-cost-shipping-o.fee-o.extra});
+    for(const r of returns(o.id).filter(r=>r.status==='closed')) {
+      const effective=r.day<o.completed?o.completed:r.day;
+      if(matches(effective)) add(o,effective,'退款',{refund:r.refund,shipping:r.freight,profit:-r.refund-r.freight});
+      if(r.recovered && matches(r.inspected<o.completed?o.completed:r.inspected)) add(o,r.inspected<o.completed?o.completed:r.inspected,'退货入库',{cost:-r.recovered,profit:r.recovered});
+    }
+  }
+  return entries.sort((a,b)=>b.day.localeCompare(a.day)||b.id-a.id);
+}
+export const inventoryValue=()=>one('SELECT COALESCE(SUM(ROUND((available+held+inspection)*(price+1.0*allocation/qty))),0) AS total FROM lots').total;
+export function monthEndInventory(month) {
+  return one(`SELECT COALESCE(SUM(ROUND(balance.quantity*(b.price+1.0*b.allocation/b.qty))),0) AS total
+    FROM lots b JOIN (SELECT lot,SUM(quantity) AS quantity FROM stock_movements WHERE day<=? GROUP BY lot) balance ON b.id=balance.lot`,month+'-31').total;
+}
+
+transaction(()=>{
+  const migration='test-orders-keep-inventory';
+  if(one('SELECT name FROM migrations WHERE name=?',migration)) return;
+  for(const item of all("SELECT * FROM orders WHERE type='test' AND (status='pending' OR shipped IS NOT NULL)")) {
+    const history=returns(item.id);
+    for(const line of lines(item.id)) {
+      const reason='修复刷单库存 '+item.number;
+      if(item.shipped) {
+        stock(line.lot,line.qty,0,0,reason,item.shipped);
+        for(const r of history.filter(r=>r.line===line.id && r.qty>0 && r.status!=='open')) {
+          const receipt=one("SELECT at FROM audit WHERE entity='批次' AND ref=? AND change LIKE ? ORDER BY id LIMIT 1",line.lot,'售后 #'+r.id+' 收货，%');
+          const day=receipt?new Intl.DateTimeFormat('sv-SE',{timeZone:process.env.TZ??'Asia/Shanghai'}).format(new Date(receipt.at.replace(' ','T')+'Z')):r.day;
+          if(r.status==='inspection') {
+            stock(line.lot,0,0,-r.qty,reason,day);
+          } else {
+            const good=Number(r.result.split('件')[0]);
+            stock(line.lot,-good,0,0,reason,day);
+            if(good!==r.qty) run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',line.lot,r.inspected,r.qty-good);
+            if(good!==r.qty) run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',line.lot,day,good-r.qty);
+          }
+          run('UPDATE returns SET recovered=0 WHERE id=?',r.id);
+        }
+        run('UPDATE lines SET cost=0 WHERE id=?',line.id);
+      } else {
+        stock(line.lot,line.qty,-line.qty,0,reason);
+      }
+    }
+  }
+  run('INSERT INTO migrations(name) VALUES (?)',migration);
+});

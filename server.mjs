@@ -1,0 +1,164 @@
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import * as ledger from './ledger.mjs';
+import * as view from './views.mjs';
+
+
+const imageDir=join(ledger.data,'images');
+mkdirSync(imageDir,{recursive:true});
+const files=new Map([
+  ['/style.css',['text/css; charset=utf-8',readFileSync(new URL('./style.css',import.meta.url))]],
+  ['/ui.js',['text/javascript; charset=utf-8',readFileSync(new URL('./ui.js',import.meta.url))]]
+]);
+const imageTypes={png:'image/png',jpg:'image/jpeg',webp:'image/webp',gif:'image/gif'};
+function send(response,status,body,type='text/html; charset=utf-8') {
+  response.writeHead(status,{'Content-Type':type});
+  response.end(body);
+}
+function redirect(response,path) {
+  response.writeHead(303,{Location:path});
+  response.end();
+}
+function imageExtension(bytes) {
+  if(bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex'))) return 'png';
+  if(bytes.subarray(0,3).equals(Buffer.from('ffd8ff','hex'))) return 'jpg';
+  if(['GIF87a','GIF89a'].includes(bytes.toString('ascii',0,6))) return 'gif';
+  if(bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP') return 'webp';
+  throw new Error('请上传 PNG、JPEG、GIF 或 WebP 图片');
+}
+async function formData(request) {
+  const chunks=[];
+  let length=0;
+  for await(const chunk of request) {
+    length+=chunk.length;
+    if(length>6*1024*1024) throw new Error('请求过大，图片上限为 5 MB');
+    chunks.push(chunk);
+  }
+  return new Request('http://localhost',{method:'POST',headers:{'Content-Type':request.headers['content-type']??'application/x-www-form-urlencoded'},body:Buffer.concat(chunks)}).formData();
+}
+async function saveProduct(form,id) {
+  const name=ledger.required(form.get('name'));
+  const sku=ledger.required(form.get('sku'));
+  const upload=form.get('image');
+  let image=null;
+  if(upload instanceof File && upload.size) {
+    ledger.check(upload.size<=5*1024*1024,'图片上限为 5 MB');
+    const bytes=Buffer.from(await upload.arrayBuffer());
+    image=randomUUID()+'.'+imageExtension(bytes);
+    writeFileSync(join(imageDir,image),bytes,{flag:'wx'});
+  }
+  let retiredImage;
+  try {
+    const fields=[sku,name,form.get('model'),form.get('grade'),form.get('flaws'),form.get('location')];
+    if(id===undefined) {
+      ledger.run('INSERT INTO products(sku,name,model,grade,flaws,location,image) VALUES (?,?,?,?,?,?,?)',...fields,image);
+    } else {
+      retiredImage=ledger.transaction(()=>{
+        const product=ledger.one('SELECT image FROM products WHERE id=?',id);
+        ledger.check(product,'商品不存在');
+        const nextImage=image??(form.has('remove_image')?null:product.image);
+        ledger.run('UPDATE products SET sku=?,name=?,model=?,grade=?,flaws=?,location=?,image=? WHERE id=?',...fields,nextImage,id);
+        return product.image!==nextImage?product.image:null;
+      });
+    }
+  } catch(error) {
+    if(image) rmSync(join(imageDir,image));
+    throw error;
+  }
+  if(retiredImage) {
+    try { rmSync(join(imageDir,retiredImage),{force:true}); }
+    catch(error) { console.error('Could not remove superseded product image',error); }
+  }
+}
+function csvCell(value) {
+  let cell=String(value??'');
+  if(typeof value==='string' && /^[\s]*[=+\-@\t\r]/.test(cell)) cell="'"+cell;
+  return '"'+cell.replaceAll('"','""')+'"';
+}
+const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/purchases',view.purchases],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
+const orderActions=new Set(['confirm','cancel','shipping','complete','type']);
+const returnActions=new Set(['add','receive','inspect','refund']);
+const host=process.env.HOST??'127.0.0.1';
+const port=Number(process.env.PORT??5179);
+
+createServer(async (request,response)=>{
+  response.setHeader('Cache-Control','no-store');
+  response.setHeader('X-Content-Type-Options','nosniff');
+  response.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+  const url=new URL(request.url,'http://localhost');
+  const path=url.pathname;
+  if(request.method==='GET' && files.has(path)) {
+    const [type,body]=files.get(path);
+    return send(response,200,body,type);
+  }
+  try {
+    if(request.method==='POST') {
+      const origin=request.headers.origin;
+      ledger.check(!origin || (origin!=='null' && new URL(origin).host===request.headers.host),'请求来源无效');
+      ledger.check(request.headers['sec-fetch-site']!=='cross-site','请求来源无效');
+    }
+    const editPath=path.match(/^\/inventory\/(\d+)\/edit$/);
+    const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
+    const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+))?$/);
+    if(request.method==='GET') {
+      if(defaultPages.has(path)) return send(response,200,defaultPages.get(path)());
+      if(editPath) {
+        const product=ledger.one('SELECT * FROM products WHERE id=?',Number(editPath[1]));
+        if(product) return send(response,200,view.editProduct(product));
+      }
+      if(purchaseEditPath) {
+        const id=Number(purchaseEditPath[1]);
+        const purchase=ledger.purchaseRecord(id);
+        if(purchase) return send(response,200,view.editPurchase(purchase,ledger.purchaseLots(id)));
+      }
+      if(orderPath && !orderPath[2] && ledger.order(Number(orderPath[1]))) return send(response,200,view.orderPage(Number(orderPath[1])));
+      if(path==='/reports'||path==='/export') {
+        const month=url.searchParams.get('month')??ledger.today().slice(0,7);
+        const type=url.searchParams.get('type')??'sale';
+        ledger.check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && ['sale','test'].includes(type),'筛选条件无效');
+        if(path==='/reports') return send(response,200,view.reports(month,type));
+        const columns=view.columns(type);
+        const rows=[['订单号','日期','事项',...columns.map(c=>c[1])],...ledger.report(month,type).map(e=>[e.number,e.day,e.label,...columns.map(([key])=>(e[key]??0)/(key==='qty'?1:100))])];
+        response.setHeader('Content-Disposition','attachment; filename="resellledger-'+type+'-'+month+'.csv"');
+        return send(response,200,'\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv; charset=utf-8');
+      }
+      const image=path.match(/^\/images\/([a-f0-9-]{36}\.(png|jpg|webp|gif))$/);
+      if(image) {
+        try { return send(response,200,readFileSync(join(imageDir,image[1])),imageTypes[image[2]]); }
+        catch(error) { if(error.code!=='ENOENT') throw error; }
+      }
+    }
+    if(request.method==='POST') {
+      const form=await formData(request);
+      if(path==='/inventory'||editPath) {
+        await saveProduct(form,editPath?Number(editPath[1]):undefined);
+        return redirect(response,'/inventory');
+      }
+      if(path==='/purchases'||purchaseEditPath) {
+        ledger.transaction(()=>ledger.purchase(form,purchaseEditPath?Number(purchaseEditPath[1]):undefined));
+        return redirect(response,'/purchases');
+      }
+      if(path==='/orders') {
+        const id=ledger.transaction(()=>ledger.createOrder(form));
+        return redirect(response,path+'/'+id);
+      }
+      if(orderPath && (orderActions.has(orderPath[2])||returnActions.has(orderPath[2]))) {
+        const id=Number(orderPath[1]);
+        const action=orderPath[2];
+        ledger.transaction(()=> (orderActions.has(action)?ledger.changeOrder:ledger.afterSales)(id,action,form));
+        return redirect(response,'/orders/'+id);
+      }
+    }
+    send(response,404,view.layout('页面不存在','<p><a href="/">返回工作台</a></p>'));
+  } catch(error) {
+    let message=error.message;
+    if(message.includes('UNIQUE constraint failed')) message='商品编号或订单号已存在';
+    if(error.code==='ERR_SQLITE_ERROR' && !error.message.includes('UNIQUE constraint failed')) {
+      console.error(error);
+      message='保存失败，请检查录入的数据';
+    }
+    send(response,400,view.layout('操作未完成','<section><p role="alert">'+view.escape(message)+'</p><button type="button" data-back>返回上一页</button></section>'));
+  }
+}).listen(port,host,()=>console.log('ResellLedger listening on http://'+host+':'+port));
