@@ -84,7 +84,7 @@ function orderBadge(kind,label) {
 }
 function orderTable(items,showDeadline=false) {
   const headers=['订单号','商品名称','下单时间','类型','发货方式','状态','成交金额','快递公司','快递单号','买家备注'];
-  if(showDeadline) headers.splice(-1,0,'自动确认倒计时');
+  if(showDeadline) headers.splice(-1,0,'自动确认倒计时','SN 码备注');
   const productName=id=>{
     const names=[...new Set(lines(id).map(line=>line.name).filter(Boolean))].join('、');
     return names?`<span class="order-product-name" title="${h(names)}">${h(names)}</span>`:'—';
@@ -98,7 +98,7 @@ function orderTable(items,showDeadline=false) {
     orderBadge(o.status,status[o.status]),
     yuan(o.amount),h(o.carrier),h(o.tracking),
     ...(showDeadline?[o.status==='shipped'&&o.auto_complete_at
-      ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—']:[]),
+      ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—',h(o.sn_note||'—')]:[]),
     h(o.buyer)
   ])));
 }
@@ -112,8 +112,8 @@ export function ordersPage() {
     select('采购平台','platform',directPlatforms.map(name=>[name,name]))+field('采购单号','supplier_number')+
     field('商品名称','direct_name','text','','required')+field('数量','direct_qty','number',1,'min="1" required')+
     field('采购总成本（含采购运费）','direct_cost','number','','min="0" step="0.01" required')+'</div></fieldset>';
-  return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、类型、买家、状态"')+orderTable(listOrders(),true))+
-    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('平台手续费','fee')+amount('其他直接支出','extra')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
+  return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、SN 码、类型、买家、状态"')+orderTable(listOrders(),true))+
+    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('平台手续费','fee')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
 }
 export function orderPage(id) {
   const o=order(id);
@@ -123,6 +123,7 @@ export function orderPage(id) {
   const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 手续费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
     (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
     (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
+  sections.push(card('SN 码备注',action('sn',field('SN 码备注','sn_note','text',o.sn_note),'保存 SN 码备注')));
   sections.push('<section id="ordered-time"><h2>修改下单时间</h2>'+
     action('ordered',field('下单时间（北京时间）','day','datetime-local',o.day+'T'+(o.ordered_time??'00:00'),'required'),'保存下单时间')+
     '</section>');

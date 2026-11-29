@@ -143,12 +143,12 @@ export function createOrder(form) {
   const lots=form.getAll('lot');
   const quantities=form.getAll('qty');
   if(!direct) check(lots.length>0 && lots.length<=100 && new Set(lots).size===lots.length,'请选择不同批次的订单明细');
-  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking,ordered_time) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    required(form.get('number')),day,form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),money(form.get('fee')),money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null,time).lastInsertRowid);
+  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking,ordered_time,sn_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    required(form.get('number')),day,form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),money(form.get('fee')),money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null,time,form.get('sn_note')?.trim()||null).lastInsertRowid);
   if(direct) {
     const platform=form.get('platform');
     check(directPlatforms.includes(platform),'请选择采购平台');
-    run('INSERT INTO direct_shipments VALUES (?,?,?,?)',id,platform,form.get('supplier_number')?.trim(),required(form.get('direct_name')));
+    run('INSERT INTO direct_shipments VALUES (?,?,?,?)',id,platform,form.get('supplier_number')?.trim()||null,required(form.get('direct_name')));
     const cost=money(required(form.get('direct_cost')));
     run('INSERT INTO lines(order_id,qty,cost) VALUES (?,?,?)',id,integer(form.get('direct_qty'),1),cost);
   } else {
@@ -169,7 +169,10 @@ export function changeOrder(id,action,form) {
   check(item,'订单不存在');
   const usesStock=!item.platform && item.type==='sale';
   const updateStatus=status=>run('UPDATE orders SET status=? WHERE id=?',status,id);
-  if(action==='ordered') {
+  if(action==='sn') {
+    run('UPDATE orders SET sn_note=? WHERE id=?',form.get('sn_note')?.trim()||null,id);
+    audit('订单',id,'修改 SN 码备注');
+  } else if(action==='ordered') {
     const [day,time]=orderDateTime(form.get('day'));
     check(time,'请填写下单时分');
     check(!item.shipped||orderedBeforeShipping(day,time,item.shipped,item.shipped_time),'下单时间不能晚于发货时间');
@@ -334,6 +337,9 @@ export function monthEndInventory(month) {
 transaction(()=>{
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='shipped_time')) {
     db.exec('ALTER TABLE orders ADD COLUMN shipped_time TEXT');
+  }
+  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='sn_note')) {
+    db.exec('ALTER TABLE orders ADD COLUMN sn_note TEXT');
   }
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='ordered_time')) {
     db.exec('ALTER TABLE orders ADD COLUMN ordered_time TEXT');
