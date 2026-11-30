@@ -77,16 +77,24 @@ async function savePurchase(form,id) {
   const photos=form.getAll('product_image').filter(file=>file instanceof File&&file.size);
   ledger.check(photos.length<=5,'每次最多上传 5 张商品图片');
   const uploads=[];
-  let previous;
+  const retired=[];
   let report;
   try {
     for(const photo of photos) uploads.push(await saveImage(photo));
     report=await saveImage(form.get('report_image'));
     ledger.transaction(()=>{
       const purchaseId=ledger.purchase(form,id);
+      const removals=new Set(form.getAll('remove_product_image'));
+      for(const {image} of ledger.purchasePhotos(purchaseId)) {
+        if(!removals.has(image)) continue;
+        ledger.run('DELETE FROM purchase_photos WHERE purchase_id=? AND image=?',purchaseId,image);
+        ledger.run('DELETE FROM purchase_images WHERE purchase_id=? AND image=?',purchaseId,image);
+        retired.push(image);
+      }
       for(const image of uploads) ledger.run('INSERT INTO purchase_photos VALUES (?,?)',purchaseId,image);
       if(report) {
-        previous=ledger.purchaseRecord(purchaseId).report_image;
+        const previous=ledger.purchaseRecord(purchaseId).report_image;
+        if(previous) retired.push(previous);
         ledger.run('INSERT INTO purchase_reports VALUES (?,?) ON CONFLICT(purchase_id) DO UPDATE SET image=excluded.image',purchaseId,report);
       }
     });
@@ -94,8 +102,8 @@ async function savePurchase(form,id) {
     for(const image of [...uploads,report].filter(Boolean)) rmSync(join(imageDir,image),{force:true});
     throw error;
   }
-  if(previous) {
-    try { rmSync(join(imageDir,previous),{force:true}); }
+  for(const image of retired) {
+    try { rmSync(join(imageDir,image),{force:true}); }
     catch(error) { console.error('Could not remove superseded purchase image',error); }
   }
 }
@@ -105,7 +113,7 @@ function csvCell(value) {
   return '"'+cell.replaceAll('"','""')+'"';
 }
 const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/purchases',view.purchases],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
-const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn']);
+const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace']);
 const returnActions=new Set(['add','receive','inspect','refund']);
 const host=process.env.HOST??'127.0.0.1';
 const port=Number(process.env.PORT??5179);
@@ -155,7 +163,11 @@ createServer(async (request,response)=>{
       if(image) {
         try {
           const bytes=readFileSync(join(imageDir,image[2]));
-          if(image[1]==='image-preview') return send(response,200,view.imagePreview(image[2]));
+          if(image[1]==='image-preview') {
+            const photo=ledger.one('SELECT purchase_id FROM purchase_photos WHERE image=?',image[2]);
+            const gallery=photo?ledger.purchasePhotos(photo.purchase_id).map(entry=>entry.image):[];
+            return send(response,200,view.imagePreview(image[2],gallery));
+          }
           return send(response,200,bytes,imageTypes[image[3]]);
         }
         catch(error) { if(error.code!=='ENOENT') throw error; }

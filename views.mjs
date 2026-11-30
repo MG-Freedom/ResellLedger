@@ -49,18 +49,31 @@ export function inventory() {
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
   ]))))+card('登记商品',productForm('/inventory')));
 }
-export function imagePreview(filename) {
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>图片预览</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body class="image-preview"><img src="/images/${h(filename)}" alt="图片预览"></body></html>`;
+export function imagePreview(filename,gallery=[]) {
+  const index=gallery.indexOf(filename);
+  const count=gallery.length;
+  const previous=index>0?`<a class="image-nav" data-image-key="ArrowLeft" href="/image-preview/${h(gallery[index-1])}" aria-label="上一张"></a>`:'';
+  const next=index>=0&&index<count-1?`<a class="image-nav" data-image-key="ArrowRight" href="/image-preview/${h(gallery[index+1])}" aria-label="下一张"></a>`:'';
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>图片预览</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body class="image-preview">${previous}<img src="/images/${h(filename)}" alt="图片预览">${next}</body></html>`;
 }
 function purchaseFields(p={}) {
   const reportLink=p.report_image?`<a href="/image-preview/${h(p.report_image)}">查看已上传报告</a>`:'';
   const photos=p.id?purchasePhotos(p.id):[];
-  const productPreview=photos.map(({image})=>`<a href="/image-preview/${h(image)}"><img class="thumb" src="/images/${h(image)}" alt="查看商品原图"></a>`).join(' ');
+  const productPreview=photos.map(({image},index)=>`<div class="purchase-photo-item">
+    <a href="/image-preview/${h(image)}"><img class="thumb" src="/images/${h(image)}" alt="查看商品原图"></a>
+    <label class="purchase-photo-remove" title="标记删除，再点一次可撤销">
+      <input type="checkbox" name="remove_product_image" value="${h(image)}" aria-label="删除第 ${index+1} 张商品图片">
+      <span aria-hidden="true">×</span>
+    </label>
+  </div>`).join('');
   return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
     amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note)+
     '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>'+
-    '<div><label>商品图片（每次最多 5 张）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+productPreview+'</div>';
+    '<div class="purchase-photo-upload"><label>商品图片（每次最多 5 张）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
+    '<div class="purchase-photo-thumbnails">'+productPreview+
+    '<button type="button" class="secondary" data-add-purchase-photo aria-label="继续添加商品图片" title="继续添加商品图片">＋</button></div>'+
+    '<small role="status" data-purchase-photo-status></small></div>';
 }
 function purchaseLine(products,b={}) {
   const readonly=b.linked?' readonly':'';
@@ -140,6 +153,22 @@ export function orderPage(id) {
   const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 手续费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
     (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
     (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
+  if(!o.platform && o.status!=='cancelled') {
+    const used=new Set(detail.map(line=>line.lot));
+    const physicalReturns=new Set(returns(id).filter(entry=>entry.qty>0).map(entry=>entry.line));
+    const batches=all(`SELECT b.id,b.available,p.sku,p.name,i.day FROM lots b
+      JOIN products p ON p.id=b.product JOIN purchases i ON i.id=b.purchase ORDER BY b.id DESC`);
+    const replacements=detail.filter(line=>line.lot&&!physicalReturns.has(line.id)).map(line=>{
+      const options=batches.filter(batch=>!used.has(batch.id) &&
+        (o.type!=='sale'||(!o.shipped||batch.day<=o.shipped) &&
+          ((o.status!=='pending'&&!o.shipped)||batch.available>=line.qty)))
+        .map(batch=>[batch.id,`${batch.sku} · ${batch.name} · 批次 ${batch.id}（可售 ${batch.available}）`]);
+      return '<p>'+h(line.sku+' · '+line.name)+' · 批次 '+line.lot+'</p>'+
+        (options.length?action('replace',`<input type="hidden" name="line" value="${line.id}">`+
+          select('新商品批次','lot',[['','请选择批次'],...options]),'保存更换'):'<p>暂无可更换批次。</p>');
+    });
+    if(replacements.length) sections.push(card('更换商品批次',replacements.join('')));
+  }
   sections.push(card('SN 码备注',action('sn',field('SN 码备注','sn_note','text',o.sn_note),'保存 SN 码备注')));
   sections.push('<section id="ordered-time"><h2>修改下单时间</h2>'+
     action('ordered',field('下单时间（北京时间）','day','datetime-local',o.day+'T'+(o.ordered_time??'00:00'),'required'),'保存下单时间')+

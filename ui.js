@@ -81,7 +81,39 @@ for(const link of document.querySelectorAll('.purchase-photo-link')) {
   link.addEventListener('focus',positionPreview);
 }
 const imagePreview=document.querySelector('body.image-preview');
+for(const upload of document.querySelectorAll('.purchase-photo-upload')) {
+  const input=upload.querySelector('input[type="file"]');
+  const status=upload.querySelector('[data-purchase-photo-status]');
+  let selected=[];
+  upload.querySelector('[data-add-purchase-photo]').addEventListener('click',()=>input.click());
+  input.addEventListener('change',()=>{
+    const next=[...selected,...input.files];
+    if(next.length<=5) selected=next;
+    const files=new DataTransfer();
+    for(const file of selected) files.items.add(file);
+    input.files=files.files;
+    status.textContent=next.length>5
+      ?`每次最多上传 5 张，已保留之前选择的 ${selected.length} 张。`
+      :`已选 ${selected.length} 张，保存后上传。`;
+  });
+  input.form.addEventListener('reset',()=>{
+    selected=[];
+    status.textContent='';
+  });
+}
 if(imagePreview) {
+  const arrows=[...imagePreview.querySelectorAll('[data-image-key]')];
+  for(const arrow of arrows) arrow.addEventListener('click',event=>{
+    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey) return;
+    event.preventDefault();
+    location.replace(arrow.href);
+  });
+  document.addEventListener('keydown',event=>{
+    const arrow=arrows.find(link=>link.dataset.imageKey===event.key);
+    if(!arrow || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    location.replace(arrow.href);
+  });
   imagePreview.addEventListener('click',event=>{
     if(event.target!==imagePreview) return;
     if(document.referrer && new URL(document.referrer).origin===location.origin && history.length>1) {

@@ -69,6 +69,7 @@ export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCo
   LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?`,id);
 export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
 export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
+const shipmentCost=(line,batch)=>line.qty*batch.price+Math.round(line.qty*batch.allocation/batch.batch_qty);
 function stock(lot,available,held,inspection,reason,day=today()) {
   const result = run('UPDATE lots SET available=available+?,held=held+?,inspection=inspection+? WHERE id=? AND available+?>=0 AND held+?>=0 AND inspection+?>=0',available,held,inspection,lot,available,held,inspection);
   check(result.changes,'库存不足或状态已经变更');
@@ -174,7 +175,31 @@ export function changeOrder(id,action,form) {
   check(item,'订单不存在');
   const usesStock=!item.platform && item.type==='sale';
   const updateStatus=status=>run('UPDATE orders SET status=? WHERE id=?',status,id);
-  if(action==='sn') {
+  if(action==='replace') {
+    check(!item.platform&&item.status!=='cancelled','此订单不能更换库存批次');
+    const detail=lines(id);
+    const line=detail.find(entry=>entry.id===integer(form.get('line'),1));
+    check(line?.lot,'请选择此订单的商品');
+    const lot=integer(form.get('lot'),1);
+    if(lot===line.lot) return;
+    check(!detail.some(entry=>entry.lot===lot),'该批次已在同一订单中使用');
+    check(!returns(id).some(entry=>entry.line===line.id&&entry.qty>0),'已有实物退货记录的商品不能更换批次');
+    const batch=one('SELECT b.*,b.qty AS batch_qty,p.day FROM lots b JOIN purchases p ON p.id=b.purchase WHERE b.id=?',lot);
+    check(batch,'商品批次不存在');
+    let cost=0;
+    const reason='更换订单商品 '+item.number;
+    if(usesStock&&item.shipped) {
+      check(batch.day<=item.shipped,'新批次的进货日期不能晚于发货日期');
+      stock(line.lot,line.qty,0,0,reason,item.shipped);
+      stock(lot,-line.qty,0,0,reason,item.shipped);
+      cost=shipmentCost(line,batch);
+    } else if(usesStock&&item.status==='pending') {
+      stock(line.lot,line.qty,-line.qty,0,reason);
+      stock(lot,-line.qty,line.qty,0,reason);
+    }
+    run('UPDATE lines SET lot=?,cost=? WHERE id=?',lot,cost,line.id);
+    audit('订单',id,'更换商品批次 #'+line.lot+' → #'+lot);
+  } else if(action==='sn') {
     run('UPDATE orders SET sn_note=? WHERE id=?',form.get('sn_note')?.trim()||null,id);
     audit('订单',id,'修改 SN 码备注');
   } else if(action==='ordered') {
@@ -203,7 +228,7 @@ export function changeOrder(id,action,form) {
     if(item.status==='pending') {
       if(usesStock) for(const line of lines(id)) {
         stock(line.lot,0,-line.qty,0,'发货 '+item.number,day);
-        const cost=line.qty*line.price+Math.round(line.qty*line.allocation/line.batch_qty);
+        const cost=shipmentCost(line,line);
         run('UPDATE lines SET cost=? WHERE id=?',cost,line.id);
       }
       updateStatus('shipped');
@@ -233,7 +258,7 @@ export function changeOrder(id,action,form) {
       check(!returns(id).some(r=>r.qty>0),'已有实物退货记录的订单不能修改类型');
       for(const line of lines(id)) {
         stock(line.lot,direction*line.qty,0,0,'变更订单类型 '+item.number,item.shipped);
-        const cost=type==='sale'?line.qty*line.price+Math.round(line.qty*line.allocation/line.batch_qty):0;
+        const cost=type==='sale'?shipmentCost(line,line):0;
         run('UPDATE lines SET cost=? WHERE id=?',cost,line.id);
       }
     } else if(!item.platform && item.status==='pending') {

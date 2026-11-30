@@ -92,3 +92,73 @@ body.image-preview {
 }
 .purchase-photo-link:hover .purchase-photo-preview,
 .purchase-photo-link:focus-visible .purchase-photo-preview { visibility:visible; }
+.purchase-photo-thumbnails {
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+  margin-top:6px;
+}
+.purchase-photo-thumbnails button {
+  width:42px;
+  height:42px;
+  padding:0;
+  font-size:20px;
+}
+body.image-preview:has(.image-nav) {
+  grid-template-columns:44px minmax(0,auto) 44px;
+  justify-content:center;
+  gap:clamp(6px,2vw,24px);
+}
+.image-preview:has(.image-nav) > img { grid-area:1 / 2; }
+.image-nav[data-image-key="ArrowLeft"] { grid-area:1 / 1; }
+.image-nav[data-image-key="ArrowRight"] { grid-area:1 / 3; }
+.image-nav {
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  border:1px solid #ffffff55;
+  border-radius:50%;
+  background:#252525;
+  color:#fff;
+  text-decoration:none;
+}
+.image-nav::before {
+  content:"";
+  width:9px;
+  height:9px;
+  border-top:2px solid currentColor;
+  border-right:2px solid currentColor;
+}
+.image-nav[data-image-key="ArrowLeft"]::before { transform:translateX(2px) rotate(-135deg); }
+.image-nav[data-image-key="ArrowRight"]::before { transform:translateX(-2px) rotate(45deg); }
+.image-nav:hover,.image-nav:focus-visible { background:#404040; }
+.purchase-photo-item { position:relative; }
+.purchase-photo-remove {
+  position:absolute;
+  top:-4px;
+  right:-4px;
+  display:grid;
+  place-items:center;
+  width:20px;
+  height:20px;
+  border-radius:50%;
+  background:#8a3826;
+  color:#fff;
+  font-size:16px;
+  line-height:1;
+  cursor:pointer;
+}
+.purchase-photo-remove input {
+  position:absolute;
+  inset:0;
+  width:100%;
+  height:100%;
+  margin:0;
+  opacity:0;
+  cursor:pointer;
+}
+.purchase-photo-remove:focus-within { outline:2px solid #233b30; outline-offset:2px; }
+.purchase-photo-item:has(input:checked) .thumb { opacity:.35; }
+.purchase-photo-remove:has(input:checked) span { visibility:hidden; }
+.purchase-photo-remove:has(input:checked)::before { content:"↶"; position:absolute; pointer-events:none; }
