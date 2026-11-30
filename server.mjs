@@ -33,7 +33,7 @@ async function formData(request) {
   let length=0;
   for await(const chunk of request) {
     length+=chunk.length;
-    if(length>6*1024*1024) throw new Error('请求过大，图片上限为 5 MB');
+    if(length>11*1024*1024) throw new Error('请求过大，每张图片上限为 5 MB');
     chunks.push(chunk);
   }
   return new Request('http://localhost',{method:'POST',headers:{'Content-Type':request.headers['content-type']??'application/x-www-form-urlencoded'},body:Buffer.concat(chunks)}).formData();
@@ -74,22 +74,28 @@ async function saveProduct(form,id) {
   }
 }
 async function savePurchase(form,id) {
-  const image=await saveImage(form.get('report_image'));
-  let previous;
+  const uploads=[];
+  const previous=[];
   try {
+    for(const [field,table] of [['report_image','purchase_reports'],['product_image','purchase_images']]) {
+      const image=await saveImage(form.get(field));
+      if(image) uploads.push({field,table,image});
+    }
     ledger.transaction(()=>{
       const purchaseId=ledger.purchase(form,id);
-      if(!image) return;
-      previous=ledger.purchaseRecord(purchaseId).report_image;
-      ledger.run('INSERT INTO purchase_reports VALUES (?,?) ON CONFLICT(purchase_id) DO UPDATE SET image=excluded.image',purchaseId,image);
+      const purchase=ledger.purchaseRecord(purchaseId);
+      for(const {field,table,image} of uploads) {
+        if(purchase[field]) previous.push(purchase[field]);
+        ledger.run(`INSERT INTO ${table} VALUES (?,?) ON CONFLICT(purchase_id) DO UPDATE SET image=excluded.image`,purchaseId,image);
+      }
     });
   } catch(error) {
-    if(image) rmSync(join(imageDir,image),{force:true});
+    for(const {image} of uploads) rmSync(join(imageDir,image),{force:true});
     throw error;
   }
-  if(previous) {
-    try { rmSync(join(imageDir,previous),{force:true}); }
-    catch(error) { console.error('Could not remove superseded purchase report',error); }
+  for(const image of previous) {
+    try { rmSync(join(imageDir,image),{force:true}); }
+    catch(error) { console.error('Could not remove superseded purchase image',error); }
   }
 }
 function csvCell(value) {

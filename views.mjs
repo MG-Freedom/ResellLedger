@@ -51,10 +51,12 @@ export function inventory() {
 }
 function purchaseFields(p={}) {
   const reportLink=p.report_image?`<a href="/images/${h(p.report_image)}">查看已上传报告</a>`:'';
+  const productPreview=p.product_image?`<a href="/images/${h(p.product_image)}"><img class="thumb" src="/images/${h(p.product_image)}" alt="查看商品原图"></a>`:'';
   return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
     amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note)+
-    '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>';
+    '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>'+
+    '<div><label>商品图片<input type="file" name="product_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+productPreview+'</div>';
 }
 function purchaseLine(products,b={}) {
   const readonly=b.linked?' readonly':'';
