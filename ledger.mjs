@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE NOT 
 CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY, day TEXT, source TEXT, freight INTEGER, extra INTEGER, note TEXT);
 CREATE TABLE IF NOT EXISTS purchase_reports(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchase_images(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS purchase_photos(purchase_id INTEGER NOT NULL REFERENCES purchases, image TEXT NOT NULL, UNIQUE(purchase_id,image));
+INSERT OR IGNORE INTO purchase_photos(purchase_id,image) SELECT purchase_id,image FROM purchase_images;
 CREATE TABLE IF NOT EXISTS lots(id INTEGER PRIMARY KEY, purchase INTEGER REFERENCES purchases, product INTEGER REFERENCES products, qty INTEGER, price INTEGER, allocation INTEGER, available INTEGER, held INTEGER DEFAULT 0, inspection INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, number TEXT UNIQUE NOT NULL, day TEXT, buyer TEXT, type TEXT, amount INTEGER, buyer_freight INTEGER, fee INTEGER, extra INTEGER, note TEXT, status TEXT DEFAULT 'draft', completed TEXT, shipped TEXT, carrier TEXT, tracking TEXT, freight INTEGER DEFAULT 0, payer TEXT DEFAULT 'seller', subsidy INTEGER DEFAULT 0, shipping_note TEXT);
 CREATE TABLE IF NOT EXISTS lines(id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders, lot INTEGER REFERENCES lots, qty INTEGER, cost INTEGER DEFAULT 0);
@@ -74,8 +76,9 @@ function stock(lot,available,held,inspection,reason,day=today()) {
   if(quantity) run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',lot,day,quantity);
   audit('批次',lot,reason+'，可售 '+available+'，占用 '+held+'，待检查 '+inspection);
 }
-export const purchaseRecord=id=>one(`SELECT p.*,r.image AS report_image,i.image AS product_image FROM purchases p
-  LEFT JOIN purchase_reports r ON r.purchase_id=p.id LEFT JOIN purchase_images i ON i.purchase_id=p.id WHERE p.id=?`,id);
+export const purchaseRecord=id=>one(`SELECT p.*,r.image AS report_image FROM purchases p
+  LEFT JOIN purchase_reports r ON r.purchase_id=p.id WHERE p.id=?`,id);
+export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE purchase_id=? ORDER BY rowid',id);
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
 export function purchase(form,editId) {

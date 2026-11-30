@@ -1,4 +1,4 @@
-import { listOrders, all, today, order, lines, returns, report, inventoryValue, monthEndInventory, directPlatforms, testShippingCost, beijingMinute } from './ledger.mjs';
+import { purchasePhotos, listOrders, all, today, order, lines, returns, report, inventoryValue, monthEndInventory, directPlatforms, testShippingCost, beijingMinute } from './ledger.mjs';
 
 export const escape = (value='') => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const h=escape;
@@ -50,16 +50,17 @@ export function inventory() {
   ]))))+card('登记商品',productForm('/inventory')));
 }
 export function imagePreview(filename) {
-  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>图片预览</title><link rel="stylesheet" href="/style.css"></head><body class="image-preview"><img src="/images/${h(filename)}" alt="图片预览"></body></html>`;
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>图片预览</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body class="image-preview"><img src="/images/${h(filename)}" alt="图片预览"></body></html>`;
 }
 function purchaseFields(p={}) {
   const reportLink=p.report_image?`<a href="/image-preview/${h(p.report_image)}">查看已上传报告</a>`:'';
-  const productPreview=p.product_image?`<a href="/image-preview/${h(p.product_image)}"><img class="thumb" src="/images/${h(p.product_image)}" alt="查看商品原图"></a>`:'';
+  const photos=p.id?purchasePhotos(p.id):[];
+  const productPreview=photos.map(({image})=>`<a href="/image-preview/${h(image)}"><img class="thumb" src="/images/${h(image)}" alt="查看商品原图"></a>`).join(' ');
   return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
     amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note)+
     '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>'+
-    '<div><label>商品图片<input type="file" name="product_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+productPreview+'</div>';
+    '<div><label>商品图片（每次最多 5 张）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+productPreview+'</div>';
 }
 function purchaseLine(products,b={}) {
   const readonly=b.linked?' readonly':'';
@@ -87,9 +88,10 @@ function purchaseNote(record) {
 }
 export function purchases() {
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
-  const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.extra,i.note,photo.image AS product_image
+  const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.extra,i.note,
+    (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
-    LEFT JOIN purchase_images photo ON photo.purchase_id=i.id ORDER BY b.id DESC`);
+    ORDER BY b.id DESC`);
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
     repeat(purchaseLine(products)),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
     card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','分摊','总运费','其他费用','备注','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.allocation),yuan(b.freight),yuan(b.extra),purchaseNote(b),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));

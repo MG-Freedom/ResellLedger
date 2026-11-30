@@ -28,12 +28,12 @@ function imageExtension(bytes) {
   if(bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP') return 'webp';
   throw new Error('请上传 PNG、JPEG、GIF 或 WebP 图片');
 }
-async function formData(request) {
+async function formData(request,limit=6*1024*1024) {
   const chunks=[];
   let length=0;
   for await(const chunk of request) {
     length+=chunk.length;
-    if(length>11*1024*1024) throw new Error('请求过大，每张图片上限为 5 MB');
+    if(length>limit) throw new Error('请求过大，每张图片上限为 5 MB');
     chunks.push(chunk);
   }
   return new Request('http://localhost',{method:'POST',headers:{'Content-Type':request.headers['content-type']??'application/x-www-form-urlencoded'},body:Buffer.concat(chunks)}).formData();
@@ -74,27 +74,28 @@ async function saveProduct(form,id) {
   }
 }
 async function savePurchase(form,id) {
+  const photos=form.getAll('product_image').filter(file=>file instanceof File&&file.size);
+  ledger.check(photos.length<=5,'每次最多上传 5 张商品图片');
   const uploads=[];
-  const previous=[];
+  let previous;
+  let report;
   try {
-    for(const [field,table] of [['report_image','purchase_reports'],['product_image','purchase_images']]) {
-      const image=await saveImage(form.get(field));
-      if(image) uploads.push({field,table,image});
-    }
+    for(const photo of photos) uploads.push(await saveImage(photo));
+    report=await saveImage(form.get('report_image'));
     ledger.transaction(()=>{
       const purchaseId=ledger.purchase(form,id);
-      const purchase=ledger.purchaseRecord(purchaseId);
-      for(const {field,table,image} of uploads) {
-        if(purchase[field]) previous.push(purchase[field]);
-        ledger.run(`INSERT INTO ${table} VALUES (?,?) ON CONFLICT(purchase_id) DO UPDATE SET image=excluded.image`,purchaseId,image);
+      for(const image of uploads) ledger.run('INSERT INTO purchase_photos VALUES (?,?)',purchaseId,image);
+      if(report) {
+        previous=ledger.purchaseRecord(purchaseId).report_image;
+        ledger.run('INSERT INTO purchase_reports VALUES (?,?) ON CONFLICT(purchase_id) DO UPDATE SET image=excluded.image',purchaseId,report);
       }
     });
   } catch(error) {
-    for(const {image} of uploads) rmSync(join(imageDir,image),{force:true});
+    for(const image of [...uploads,report].filter(Boolean)) rmSync(join(imageDir,image),{force:true});
     throw error;
   }
-  for(const image of previous) {
-    try { rmSync(join(imageDir,image),{force:true}); }
+  if(previous) {
+    try { rmSync(join(imageDir,previous),{force:true}); }
     catch(error) { console.error('Could not remove superseded purchase image',error); }
   }
 }
@@ -161,12 +162,13 @@ createServer(async (request,response)=>{
       }
     }
     if(request.method==='POST') {
-      const form=await formData(request);
+      const purchaseForm=path==='/purchases'||purchaseEditPath;
+      const form=await formData(request,purchaseForm?31*1024*1024:undefined);
       if(path==='/inventory'||editPath) {
         await saveProduct(form,editPath?Number(editPath[1]):undefined);
         return redirect(response,'/inventory');
       }
-      if(path==='/purchases'||purchaseEditPath) {
+      if(purchaseForm) {
         await savePurchase(form,purchaseEditPath?Number(purchaseEditPath[1]):undefined);
         return redirect(response,'/purchases');
       }

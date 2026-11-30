@@ -80,3 +80,14 @@ for(const link of document.querySelectorAll('.purchase-photo-link')) {
   link.addEventListener('pointerenter',positionPreview);
   link.addEventListener('focus',positionPreview);
 }
+const imagePreview=document.querySelector('body.image-preview');
+if(imagePreview) {
+  imagePreview.addEventListener('click',event=>{
+    if(event.target!==imagePreview) return;
+    if(document.referrer && new URL(document.referrer).origin===location.origin && history.length>1) {
+      history.back();
+    } else {
+      location.replace('/purchases');
+    }
+  });
+}
