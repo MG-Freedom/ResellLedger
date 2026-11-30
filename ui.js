@@ -67,3 +67,16 @@ if(orderCountdowns.length) {
 document.querySelector('form[data-auto-submit]')?.addEventListener('change',event=>{
   event.currentTarget.requestSubmit();
 });
+for(const link of document.querySelectorAll('.purchase-photo-link')) {
+  const preview=link.querySelector('img');
+  function positionPreview() {
+    const anchor=link.getBoundingClientRect();
+    const width=preview.offsetWidth;
+    const height=preview.offsetHeight;
+    const above=anchor.top-height-8;
+    preview.style.left=Math.max(8,Math.min(anchor.right-width,window.innerWidth-width-8))+'px';
+    preview.style.top=Math.max(8,Math.min(above>=8?above:anchor.bottom+8,window.innerHeight-height-8))+'px';
+  }
+  link.addEventListener('pointerenter',positionPreview);
+  link.addEventListener('focus',positionPreview);
+}

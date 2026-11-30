@@ -150,9 +150,13 @@ createServer(async (request,response)=>{
         response.setHeader('Content-Disposition','attachment; filename="resellledger-'+type+'-'+month+'.csv"');
         return send(response,200,'\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv; charset=utf-8');
       }
-      const image=path.match(/^\/images\/([a-f0-9-]{36}\.(png|jpg|webp|gif))$/);
+      const image=path.match(/^\/(images|image-preview)\/([a-f0-9-]{36}\.(png|jpg|webp|gif))$/);
       if(image) {
-        try { return send(response,200,readFileSync(join(imageDir,image[1])),imageTypes[image[2]]); }
+        try {
+          const bytes=readFileSync(join(imageDir,image[2]));
+          if(image[1]==='image-preview') return send(response,200,view.imagePreview(image[2]));
+          return send(response,200,bytes,imageTypes[image[3]]);
+        }
         catch(error) { if(error.code!=='ENOENT') throw error; }
       }
     }

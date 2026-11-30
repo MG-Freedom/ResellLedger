@@ -63,3 +63,32 @@ button,.button{display:inline-block;cursor:pointer;background:#215f47;color:whit
 .shipping-tile:hover .shipping-breakdown,
 .shipping-tile:focus .shipping-breakdown { display:block; }
 .order-countdown { color:#995000; font-weight:650; font-variant-numeric:tabular-nums; }
+body.image-preview {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  place-items:center;
+  min-height:100vh;
+  padding:16px;
+  background:#111;
+}
+.image-preview > img {
+  max-width:100%;
+  max-height:calc(100vh - 32px);
+  object-fit:contain;
+}
+.purchase-photo-preview {
+  position:fixed;
+  z-index:3;
+  width:min(240px, calc(100vw - 16px));
+  height:min(220px, calc(100vh - 16px));
+  padding:6px;
+  object-fit:contain;
+  background:#fff;
+  border:1px solid #d8e2d9;
+  border-radius:10px;
+  box-shadow:0 8px 22px #172e2526;
+  visibility:hidden;
+  pointer-events:none;
+}
+.purchase-photo-link:hover .purchase-photo-preview,
+.purchase-photo-link:focus-visible .purchase-photo-preview { visibility:visible; }

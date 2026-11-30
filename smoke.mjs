@@ -74,8 +74,11 @@ try {
   reportForm.set('report_image',product.get('image'));
   reportForm.set('product_image',product.get('image'));
   await post('/purchases/1/edit',reportForm);
-  const reportImage=(await get('/purchases/1/edit')).match(/href="(\/images\/[^"]+)">查看已上传报告/)[1];
-  assert.equal((await fetch(base+reportImage)).headers.get('content-type'),'image/png');
+  const reportImage=(await get('/purchases/1/edit')).match(/href="(\/image-preview\/[^"]+)">查看已上传报告/)[1];
+  const preview=await get(reportImage);
+  assert.match(preview,/<body class="image-preview">/);
+  const original=preview.match(/<img src="(\/images\/[^"]+)"/)[1];
+  assert.equal((await fetch(base+original)).headers.get('content-type'),'image/png');
   assert.match(await get('/purchases/1/edit'),/alt="查看商品原图"/);
   await post('/purchases/1/edit',{...correctedPurchase,note:'已核对'});
   assert.ok((await get('/purchases/1/edit')).includes(reportImage));
