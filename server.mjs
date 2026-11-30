@@ -28,19 +28,22 @@ function imageExtension(bytes) {
   if(bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP') return 'webp';
   throw new Error('请上传 PNG、JPEG、GIF 或 WebP 图片');
 }
-async function formData(request,limit=6*1024*1024) {
+const MiB=1024*1024;
+const maxImageSize=7*MiB;
+const maxPurchasePhotos=5;
+async function formData(request,limit=maxImageSize+MiB) {
   const chunks=[];
   let length=0;
   for await(const chunk of request) {
     length+=chunk.length;
-    if(length>limit) throw new Error('请求过大，每张图片上限为 5 MB');
+    if(length>limit) throw new Error('请求过大，每张图片上限为 7 MB');
     chunks.push(chunk);
   }
   return new Request('http://localhost',{method:'POST',headers:{'Content-Type':request.headers['content-type']??'application/x-www-form-urlencoded'},body:Buffer.concat(chunks)}).formData();
 }
 async function saveImage(upload) {
   if(!(upload instanceof File)||!upload.size) return null;
-  ledger.check(upload.size<=5*1024*1024,'图片上限为 5 MB');
+  ledger.check(upload.size<=maxImageSize,'图片上限为 7 MB');
   const bytes=Buffer.from(await upload.arrayBuffer());
   const image=randomUUID()+'.'+imageExtension(bytes);
   writeFileSync(join(imageDir,image),bytes,{flag:'wx'});
@@ -75,7 +78,7 @@ async function saveProduct(form,id) {
 }
 async function savePurchase(form,id) {
   const photos=form.getAll('product_image').filter(file=>file instanceof File&&file.size);
-  ledger.check(photos.length<=5,'每次最多上传 5 张商品图片');
+  ledger.check(photos.length<=maxPurchasePhotos,'每次最多上传 5 张商品图片');
   const uploads=[];
   const retired=[];
   let report;
@@ -175,7 +178,7 @@ createServer(async (request,response)=>{
     }
     if(request.method==='POST') {
       const purchaseForm=path==='/purchases'||purchaseEditPath;
-      const form=await formData(request,purchaseForm?31*1024*1024:undefined);
+      const form=await formData(request,purchaseForm?(maxPurchasePhotos+1)*maxImageSize+MiB:undefined);
       if(path==='/inventory'||editPath) {
         await saveProduct(form,editPath?Number(editPath[1]):undefined);
         return redirect(response,'/inventory');

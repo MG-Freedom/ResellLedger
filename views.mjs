@@ -70,7 +70,7 @@ function purchaseFields(p={}) {
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
     amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note)+
     '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>'+
-    '<div class="purchase-photo-upload"><label>商品图片（每次最多 5 张）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
+    '<div class="purchase-photo-upload"><label>商品图片（最多 5 张，每张 ≤ 7 MB）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
     '<div class="purchase-photo-thumbnails">'+productPreview+
     '<button type="button" class="secondary" data-add-purchase-photo aria-label="继续添加商品图片" title="继续添加商品图片">＋</button></div>'+
     '<small role="status" data-purchase-photo-status></small></div>';
