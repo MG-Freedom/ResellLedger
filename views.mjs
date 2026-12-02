@@ -17,7 +17,7 @@ const field=(label,name,type='text',value='',attributes='')=>`<label>${label}<in
 const amount=(label,name,value=0)=>field(label,name,'number',yuan(value),'min="0" step="0.01"');
 const qty=(value=1)=>field('数量','qty','number',value,'min="1" required');
 const date=(label='日期',value=today())=>field(label,'day','date',value,'required');
-const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}>${h(title)}</option>`).join('')}</select></label>`;
+const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
 const card=(title,body)=>`<section><h2>${title}</h2>${body}</section>`;
 const row=values=>'<tr>'+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
@@ -41,11 +41,24 @@ export function editProduct(product) {
   return layout('编辑商品',card(h(product.name),productForm('/inventory/'+product.id+'/edit',product)+
     '<p class="form-back"><a href="/inventory">取消并返回商品库存</a></p>'));
 }
+function purchaseSerial(note) {
+  const text=note?.trim()??'';
+  return text.match(/^SN\s*(?:码)?\s*[:：]\s*([A-Z0-9-]+)$/i)?.[1]
+    ??text.match(/^(?=[A-Z0-9]*\d)[A-Z0-9]{14}$/i)?.[0];
+}
 export function inventory() {
+  const serials=new Map();
+  for(const {product,note} of all(`SELECT DISTINCT b.product,i.note
+    FROM lots b JOIN purchases i ON i.id=b.purchase WHERE i.note IS NOT NULL`)) {
+    const serial=purchaseSerial(note);
+    if(!serial) continue;
+    if(!serials.has(product)) serials.set(product,new Set());
+    serials.get(product).add(serial);
+  }
   const items=all(`SELECT p.*,COALESCE(SUM(b.available),0) AS available,COALESCE(SUM(b.held),0) AS held,COALESCE(SUM(b.inspection),0) AS inspection
   FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id ORDER BY p.id DESC`);
-  return layout('商品库存',card('库存概览',field('搜索商品','search','search','','placeholder="名称、编号、成色" data-search')+table(['商品','内部编号','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
-    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
+  return layout('商品库存',card('库存概览',field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+table(['商品','内部编号','SN 码','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
+    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)??[])].map(h).join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
   ]))))+card('登记商品',productForm('/inventory')));
 }
@@ -133,8 +146,9 @@ function orderTable(items,showDeadline=false) {
   ])));
 }
 export function ordersPage() {
-  const lots=all('SELECT b.*,p.sku,p.name FROM lots b JOIN products p ON p.id=b.product ORDER BY (b.available>0) DESC,b.id DESC');
-  const options=lots.map(b=>[b.id,`${b.name} · ${b.sku} · 批次 ${b.id}（可售 ${b.available}）`]);
+  const lots=all(`SELECT b.*,p.sku,p.name,i.note FROM lots b JOIN products p ON p.id=b.product
+    LEFT JOIN purchases i ON i.id=b.purchase ORDER BY (b.available>0) DESC,b.id DESC`);
+  const options=lots.map(b=>[b.id,`${b.name} · ${b.sku} · 批次 ${b.id}（可售 ${b.available}）`,purchaseSerial(b.note)]);
   const hasStock=options.length>0;
   const modes=hasStock?[['stock','库存发货'],['direct','平台直发']]:[['direct','平台直发']];
   const stockFields=hasStock?'<fieldset class="fulfillment" data-fulfillment="stock">'+repeat(select('商品批次','lot',options)+qty())+'</fieldset>':'';

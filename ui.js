@@ -33,6 +33,26 @@ function updateFulfillment() {
 document.querySelector('select[name="fulfillment"]')?.addEventListener('change',updateFulfillment);
 window.addEventListener('pageshow',updateFulfillment);
 updateFulfillment();
+const orderEntry=document.querySelector('form[action="/orders"]');
+if(orderEntry) {
+  const snNote=orderEntry.elements.sn_note;
+  let edited=false;
+  function fillSnNote() {
+    if(edited) return;
+    const serials=[...orderEntry.querySelectorAll('select[name="lot"]:enabled')]
+      .map(select=>select.selectedOptions[0]?.dataset.serial).filter(Boolean);
+    snNote.value=[...new Set(serials)].join('、');
+  }
+  snNote.addEventListener('input',()=>{ edited=true; });
+  orderEntry.addEventListener('change',event=>{
+    if(event.target.matches('select[name="lot"],select[name="fulfillment"]')) fillSnNote();
+  });
+  document.addEventListener('click',event=>{
+    if(event.target.closest('button[data-add],button[data-remove]')?.form===orderEntry) fillSnNote();
+  });
+  if(snNote.value) edited=true;
+  fillSnNote();
+}
 const orderCountdowns=[...document.querySelectorAll('[data-order-countdown]')].map(element=>({
   element,
   deadline:Date.parse(element.dataset.orderCountdown+'+08:00')
