@@ -162,3 +162,4 @@ body.image-preview:has(.image-nav) {
 .purchase-photo-item:has(input:checked) .thumb { opacity:.35; }
 .purchase-photo-remove:has(input:checked) span { visibility:hidden; }
 .purchase-photo-remove:has(input:checked)::before { content:"↶"; position:absolute; pointer-events:none; }
+.inventory-filters label:has([data-in-stock-only]) { display:flex; align-items:center; padding-block:8px; }

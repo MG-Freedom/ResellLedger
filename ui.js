@@ -15,10 +15,12 @@ document.addEventListener('click',event=>{
   }
 });
 document.addEventListener('input',event=>{
-  if(!event.target.hasAttribute('data-search')) return;
-  const query=event.target.value.trim().toLowerCase();
-  for(const row of event.target.closest('section').querySelectorAll('tbody tr')) {
-    row.hidden=!row.textContent.toLowerCase().includes(query);
+  if(!event.target.matches('[data-search],[data-in-stock-only]')) return;
+  const section=event.target.closest('section');
+  const query=section.querySelector('[data-search]').value.trim().toLowerCase();
+  const inStockOnly=section.querySelector('[data-in-stock-only]')?.checked;
+  for(const row of section.querySelectorAll('tbody tr')) {
+    row.hidden=!row.textContent.toLowerCase().includes(query)||(inStockOnly&&row.dataset.inStock==='false');
   }
 });
 function updateFulfillment() {
