@@ -20,7 +20,7 @@ const date=(label='日期',value=today())=>field(label,'day','date',value,'requi
 const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
 const card=(title,body)=>`<section><h2>${title}</h2>${body}</section>`;
-const row=(values,hasStock)=>`<tr${hasStock===undefined?'':` data-in-stock="${hasStock}"`}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+const row=(values,stockUnits)=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
 const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">暂无记录</p>';
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
@@ -57,12 +57,15 @@ export function inventory() {
   }
   const items=all(`SELECT p.*,COALESCE(SUM(b.available),0) AS available,COALESCE(SUM(b.held),0) AS held,COALESCE(SUM(b.inspection),0) AS inspection
   FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id ORDER BY p.id DESC`);
+  const stockUnits=p=>p.available+p.held+p.inspection;
+  const total=items.reduce((sum,p)=>sum+stockUnits(p),0);
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
-    '<label><input type="checkbox" data-in-stock-only>只显示有库存</label></div>';
+    '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
+    `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div>`;
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)??[])].map(h).join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
-  ],p.available+p.held+p.inspection>0))))+card('登记商品',productForm('/inventory')));
+  ],stockUnits(p)))))+card('登记商品',productForm('/inventory')));
 }
 export function imagePreview(filename,gallery=[]) {
   const index=gallery.indexOf(filename);

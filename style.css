@@ -163,3 +163,4 @@ body.image-preview:has(.image-nav) {
 .purchase-photo-remove:has(input:checked) span { visibility:hidden; }
 .purchase-photo-remove:has(input:checked)::before { content:"↶"; position:absolute; pointer-events:none; }
 .inventory-filters label:has([data-in-stock-only]) { display:flex; align-items:center; padding-block:8px; }
+.inventory-total { padding-block:8px; font-size:13px; color:#344e40; }

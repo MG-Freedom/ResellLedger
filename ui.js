@@ -19,9 +19,14 @@ document.addEventListener('input',event=>{
   const section=event.target.closest('section');
   const query=section.querySelector('[data-search]').value.trim().toLowerCase();
   const inStockOnly=section.querySelector('[data-in-stock-only]')?.checked;
+  let total=0;
   for(const row of section.querySelectorAll('tbody tr')) {
-    row.hidden=!row.textContent.toLowerCase().includes(query)||(inStockOnly&&row.dataset.inStock==='false');
+    const stockUnits=Number(row.dataset.stockUnits??0);
+    row.hidden=!row.textContent.toLowerCase().includes(query)||(inStockOnly&&stockUnits<=0);
+    if(!row.hidden) total+=stockUnits;
   }
+  const count=section.querySelector('[data-stock-total] strong');
+  if(count) count.textContent=total;
 });
 function updateFulfillment() {
   const mode=document.querySelector('select[name="fulfillment"]');
