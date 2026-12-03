@@ -124,7 +124,7 @@ export function purchases() {
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
     ORDER BY b.id DESC`);
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
-    repeat(purchaseLine(products)),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
+    repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
     card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','分摊','总运费','其他费用','备注','功能问题','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.allocation),yuan(b.freight),yuan(b.extra),purchaseNote(b),h(b.functional_issue||'—'),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));
 }
 function orderBadge(kind,label) {
