@@ -96,6 +96,7 @@ export function purchase(form,editId) {
   const day=date(form.get('day'));
   const source=required(form.get('source'));
   const note=form.get('note');
+  const issue=form.has('functional_issue')?form.get('functional_issue').trim():existing?.functional_issue??'';
   check(quantities.length===ids.length && prices.length===ids.length && overrides.length===ids.length,'进货明细不完整');
   if(existing) {
     check(ids.length===batches.length,'请按原批次修改进货明细');
@@ -108,8 +109,8 @@ export function purchase(form,editId) {
   check(fixed<=freight+extra && (automatic.length || fixed===freight+extra),'手动分摊合计须匹配运费和其他费用');
   let assigned=0;
   let weight=0;
-  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note) VALUES (?,?,?,?,?)',day,source,freight,extra,note).lastInsertRowid);
-  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=? WHERE id=?',day,source,freight,extra,note,id);
+  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note,functional_issue) VALUES (?,?,?,?,?,?)',day,source,freight,extra,note,issue).lastInsertRowid);
+  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=?,functional_issue=? WHERE id=?',day,source,freight,extra,note,issue,id);
   ids.forEach((product,i)=>{
     let allocation;
     if(overrides[i]==='') {
@@ -373,6 +374,9 @@ transaction(()=>{
   }
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='ordered_time')) {
     db.exec('ALTER TABLE orders ADD COLUMN ordered_time TEXT');
+  }
+  if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='functional_issue')) {
+    db.exec("ALTER TABLE purchases ADD COLUMN functional_issue TEXT NOT NULL DEFAULT ''");
   }
   const migration='test-orders-keep-inventory';
   if(one('SELECT name FROM migrations WHERE name=?',migration)) return;
