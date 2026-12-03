@@ -28,9 +28,10 @@ export function layout(title,body) {
   const navigation=[['/','工作台'],['/inventory','商品库存'],['/purchases','进货管理'],['/orders','订单管理'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ResellLedger</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body><aside><a class="brand" href="/">鱼仓有数<small>ResellLedger</small></a><nav>${navigation.map(([path,label])=>`<a ${title===label?'aria-current="page"':''} href="${path}">${label}</a>`).join('')}</nav></aside><main><header><h1>${h(title)}</h1></header>${body}</main></body></html>`;
 }
-function productForm(action,p={}) {
+function productForm(action,p={},names=[]) {
   const imageOptions=p.image?`<label>当前图片<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt="当前商品图片"></a></label><label class="checkbox"><input type="checkbox" name="remove_image">移除当前图片</label>`:'';
-  return form(action,field('商品名称','name','text',p.name,'required')+
+  const suggestions=names.length?`<datalist id="product-names">${names.map(name=>`<option value="${h(name)}"></option>`).join('')}</datalist>`:'';
+  return form(action,field('商品名称','name','text',p.name,names.length?'required list="product-names"':'required')+suggestions+
     field('内部编号','sku','text',p.sku,'required')+
     field('型号','model','text',p.model)+field('成色','grade','text',p.grade)+
     field('瑕疵描述','flaws','text',p.flaws)+field('存放位置','location','text',p.location)+
@@ -65,7 +66,7 @@ export function inventory() {
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)??[])].map(h).join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
-  ],stockUnits(p)))))+card('登记商品',productForm('/inventory')));
+  ],stockUnits(p)))))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }
 export function imagePreview(filename,gallery=[]) {
   const index=gallery.indexOf(filename);
