@@ -82,6 +82,7 @@ export const purchaseRecord=id=>one(`SELECT p.*,r.image AS report_image FROM pur
 export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE purchase_id=? ORDER BY rowid',id);
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
+export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货']]);
 export function purchase(form,editId) {
   const existing=editId===undefined?null:purchaseRecord(editId);
   check(editId===undefined||existing,'进货单不存在');
@@ -90,13 +91,19 @@ export function purchase(form,editId) {
   check(ids.length>0 && ids.length<=100,'请填写进货明细');
   const quantities = form.getAll('qty').map(value=>integer(value,1));
   const prices = form.getAll('price').map(money);
-  const overrides = form.getAll('allocation');
   const freight = money(form.get('freight'));
-  const extra = money(form.get('extra'));
+  const extra = form.has('extra')?money(form.get('extra')):existing?.extra??0;
+  const overrides = form.has('allocation')?form.getAll('allocation'):ids.map((_,i)=>{
+    const batch=batches[i];
+    return batch&&(batch.linked||freight+extra===existing.freight+existing.extra)
+      ?(batch.allocation/100).toFixed(2):'';
+  });
   const day=date(form.get('day'));
   const source=required(form.get('source'));
   const note=form.get('note');
   const issue=form.has('functional_issue')?form.get('functional_issue').trim():existing?.functional_issue??'';
+  const returnStatus=form.get('return_status')??existing?.return_status??'none';
+  check(purchaseReturnStatuses.has(returnStatus),'请选择有效的进货退货状态');
   check(quantities.length===ids.length && prices.length===ids.length && overrides.length===ids.length,'进货明细不完整');
   if(existing) {
     check(ids.length===batches.length,'请按原批次修改进货明细');
@@ -106,11 +113,12 @@ export function purchase(form,editId) {
   const fixed = overrides.reduce((sum,value)=>sum+(value===''?0:money(value)),0);
   const automatic = ids.map((_,i)=>i).filter(i=>overrides[i]==='');
   const totalWeight = automatic.reduce((sum,i)=>sum+weights[i],0);
-  check(fixed<=freight+extra && (automatic.length || fixed===freight+extra),'手动分摊合计须匹配运费和其他费用');
+  check(fixed<=freight+extra && (automatic.length || fixed===freight+extra),
+    form.has('allocation')?'手动分摊合计须匹配运费和其他费用':'运费调整与已关联订单的批次成本冲突');
   let assigned=0;
   let weight=0;
-  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note,functional_issue) VALUES (?,?,?,?,?,?)',day,source,freight,extra,note,issue).lastInsertRowid);
-  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=?,functional_issue=? WHERE id=?',day,source,freight,extra,note,issue,id);
+  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note,functional_issue,return_status) VALUES (?,?,?,?,?,?,?)',day,source,freight,extra,note,issue,returnStatus).lastInsertRowid);
+  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=?,functional_issue=?,return_status=? WHERE id=?',day,source,freight,extra,note,issue,returnStatus,id);
   ids.forEach((product,i)=>{
     let allocation;
     if(overrides[i]==='') {
@@ -377,6 +385,9 @@ transaction(()=>{
   }
   if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='functional_issue')) {
     db.exec("ALTER TABLE purchases ADD COLUMN functional_issue TEXT NOT NULL DEFAULT ''");
+  }
+  if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='return_status')) {
+    db.exec("ALTER TABLE purchases ADD COLUMN return_status TEXT NOT NULL DEFAULT 'none'");
   }
   const migration='test-orders-keep-inventory';
   if(one('SELECT name FROM migrations WHERE name=?',migration)) return;
