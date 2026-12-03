@@ -115,7 +115,7 @@ function csvCell(value) {
   if(typeof value==='string' && /^[\s]*[=+\-@\t\r]/.test(cell)) cell="'"+cell;
   return '"'+cell.replaceAll('"','""')+'"';
 }
-const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/purchases',view.purchases],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
+const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
 const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace']);
 const returnActions=new Set(['add','receive','inspect','refund']);
 const host=process.env.HOST??'127.0.0.1';
@@ -141,6 +141,9 @@ createServer(async (request,response)=>{
     const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
     const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+))?$/);
     if(request.method==='GET') {
+      if(path==='/purchases') return send(response,200,view.purchases(
+        url.searchParams.get('issues')==='1'?'issues':url.searchParams.get('returns')==='1'?'returns':'all'
+      ));
       if(defaultPages.has(path)) return send(response,200,defaultPages.get(path)());
       if(editPath) {
         const product=ledger.one('SELECT * FROM products WHERE id=?',Number(editPath[1]));

@@ -20,7 +20,7 @@ const date=(label='日期',value=today())=>field(label,'day','date',value,'requi
 const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
 const card=(title,body)=>`<section><h2>${title}</h2>${body}</section>`;
-const row=(values,stockUnits)=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+const row=(values,{stockUnits,className}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${className?` class="${h(className)}"`:''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
 const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">暂无记录</p>';
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
@@ -66,7 +66,7 @@ export function inventory() {
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)??[])].map(h).join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
-  ],stockUnits(p)))))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
+  ],{stockUnits:stockUnits(p)}))))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }
 export function imagePreview(filename,gallery=[]) {
   const index=gallery.indexOf(filename);
@@ -118,15 +118,33 @@ function purchaseNote(record) {
     <img class="purchase-photo-preview" loading="lazy" src="/images/${image}" alt="">
   </a>`;
 }
-export function purchases() {
+function purchaseRowClass(record) {
+  if(record.return_status==='returned') return 'purchase-returned';
+  if(record.return_status==='pending') return 'purchase-return-pending';
+  if(record.functional_issue?.trim()) return 'purchase-functional-issue';
+}
+export function purchases(filter='all') {
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.return_status,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
     ORDER BY b.id DESC`);
-  return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
-    repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
-    card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','退货状态','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.freight),purchaseNote(b),h(b.functional_issue||'—'),h(purchaseReturnStatuses.get(b.return_status)),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));
+  const shown=records.filter(record=>{
+    if(filter==='issues') return record.return_status==='none'&&Boolean(record.functional_issue?.trim());
+    if(filter==='returns') return ['pending','returned'].includes(record.return_status);
+    return true;
+  });
+  const modes=[
+    ['all','/purchases','全部进货记录'],
+    ['returns','/purchases?returns=1','退货商品'],
+    ['issues','/purchases?issues=1','待登记退货商品']
+  ];
+  const toggle='<p>'+modes.filter(([mode])=>mode!==filter)
+    .map(([,path,label])=>`<a href="${path}">查看${label}</a>`).join('　')+'</p>';
+  const heading=filter==='all'?'进货记录':modes.find(([mode])=>mode===filter)[2];
+  return layout('进货管理',(filter!=='all'?'':card('确认入库',products.length?form('/purchases',purchaseFields()+
+    repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>'))+
+    card(heading,toggle+table(['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','退货状态','操作'],shown.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.freight),purchaseNote(b),h(b.functional_issue||'—'),h(purchaseReturnStatuses.get(b.return_status)),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`],{className:purchaseRowClass(b)})))));
 }
 function orderBadge(kind,label) {
   return `<span class="order-badge order-badge--${h(kind)}">${h(label)}</span>`;
