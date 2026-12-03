@@ -87,7 +87,7 @@ function purchaseFields(p={}) {
   </div>`).join('');
   return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
-    amount('其他直接费用','extra',p.extra)+field('备注','note','text',p.note)+field('功能问题','functional_issue','text',p.functional_issue,'placeholder="如：右摇杆漂移"')+
+    amount('其他直接费用','extra',p.extra)+field('SN 码','note','text',p.note)+field('功能问题','functional_issue','text',p.functional_issue,'placeholder="如：右摇杆漂移"')+
     '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>'+
     '<div class="purchase-photo-upload"><label>商品图片（最多 5 张，每张 ≤ 7 MB）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
     '<div class="purchase-photo-thumbnails">'+productPreview+
@@ -126,7 +126,7 @@ export function purchases() {
     ORDER BY b.id DESC`);
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
     repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
-    card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','分摊','总运费','其他费用','备注','功能问题','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.allocation),yuan(b.freight),yuan(b.extra),purchaseNote(b),h(b.functional_issue||'—'),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));
+    card('进货记录',table(['进货单','日期','货源','商品','批次','数量','单价','分摊','总运费','其他费用','SN 码','功能问题','操作'],records.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.allocation),yuan(b.freight),yuan(b.extra),purchaseNote(b),h(b.functional_issue||'—'),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`])))));
 }
 function orderBadge(kind,label) {
   return `<span class="order-badge order-badge--${h(kind)}">${h(label)}</span>`;
