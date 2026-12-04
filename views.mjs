@@ -50,12 +50,18 @@ function purchaseSerial(note) {
 }
 export function inventory() {
   const serials=new Map();
-  for(const {product,note} of all(`SELECT DISTINCT b.product,i.note
-    FROM lots b JOIN purchases i ON i.id=b.purchase WHERE i.note IS NOT NULL`)) {
-    const serial=purchaseSerial(note);
+  for(const record of all(`SELECT b.product,i.note,i.functional_issue,i.return_status
+    FROM lots b JOIN purchases i ON i.id=b.purchase WHERE i.note IS NOT NULL ORDER BY b.id`)) {
+    const serial=purchaseSerial(record.note);
     if(!serial) continue;
-    if(!serials.has(product)) serials.set(product,new Set());
-    serials.get(product).add(serial);
+    if(!serials.has(record.product)) serials.set(record.product,new Map());
+    const productSerials=serials.get(record.product);
+    const issue=record.functional_issue?.trim();
+    if(issue) {
+      productSerials.set(serial,`<span class="inventory-serial ${purchaseRowClass(record)}" title="${h(issue)}">${h(serial)}</span>`);
+    } else if(!productSerials.has(serial)) {
+      productSerials.set(serial,h(serial));
+    }
   }
   const items=all(`SELECT p.*,COALESCE(SUM(b.available),0) AS available,COALESCE(SUM(b.held),0) AS held,COALESCE(SUM(b.inspection),0) AS inspection
   FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id ORDER BY p.id DESC`);
@@ -65,7 +71,7 @@ export function inventory() {
     '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
     `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div>`;
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
-    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)??[])].map(h).join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
+    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)?.values()??[])].join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
   ],{stockUnits:stockUnits(p)}))))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }

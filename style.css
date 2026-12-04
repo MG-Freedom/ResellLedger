@@ -164,9 +164,10 @@ body.image-preview:has(.image-nav) {
 .purchase-photo-remove:has(input:checked)::before { content:"↶"; position:absolute; pointer-events:none; }
 .inventory-filters label:has([data-in-stock-only]) { display:flex; align-items:center; padding-block:8px; }
 .inventory-total { padding-block:8px; font-size:13px; color:#344e40; }
-.purchase-functional-issue > td { background:#fff6d9; }
-.purchase-return-pending > td { background:#cfe2fa; }
-.purchase-returned > td { background:#c8ebd0; }
+.inventory-serial { padding-inline:3px; border-radius:3px; }
+.purchase-functional-issue > td, .inventory-serial.purchase-functional-issue { background:#fff6d9; }
+.purchase-return-pending > td, .inventory-serial.purchase-return-pending { background:#cfe2fa; }
+.purchase-returned > td, .inventory-serial.purchase-returned { background:#c8ebd0; }
 html:has(#purchase-records) {
   overflow-anchor:none;
   scrollbar-gutter:stable;
