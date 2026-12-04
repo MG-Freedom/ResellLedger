@@ -167,3 +167,7 @@ body.image-preview:has(.image-nav) {
 .purchase-functional-issue > td { background:#fff6d9; }
 .purchase-return-pending > td { background:#cfe2fa; }
 .purchase-returned > td { background:#c8ebd0; }
+html:has(#purchase-records) {
+  overflow-anchor:none;
+  scrollbar-gutter:stable;
+}

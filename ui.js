@@ -99,9 +99,20 @@ if(purchaseRecords) {
   const filter=purchaseRecords.querySelector('select[name="filter"]');
   const rows=[...purchaseRecords.querySelectorAll('[data-purchase-category]')];
   const empty=purchaseRecords.querySelector('[data-purchase-empty]');
+  const count=purchaseRecords.querySelector('[data-purchase-count]');
   function filterPurchaseRecords() {
-    for(const row of rows) row.hidden=filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value;
-    if(empty) empty.hidden=rows.some(row=>!row.hidden);
+    const bounds=purchaseRecords.getBoundingClientRect();
+    const spaceBelow=document.documentElement.scrollHeight-(window.scrollY+bounds.bottom);
+    // Keep enough room below the filter to prevent the viewport from snapping upward.
+    const minHeight=Math.ceil(window.innerHeight-bounds.top-spaceBelow);
+    purchaseRecords.style.minHeight=Math.max(0,minHeight)+'px';
+    let visible=0;
+    for(const row of rows) {
+      row.hidden=filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value;
+      if(!row.hidden) visible++;
+    }
+    count.textContent=visible;
+    if(empty) empty.hidden=visible>0;
   }
   filter.addEventListener('change',filterPurchaseRecords);
   window.addEventListener('pageshow',filterPurchaseRecords);

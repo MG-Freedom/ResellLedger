@@ -144,7 +144,8 @@ export function purchases(filter='all') {
       `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`
     ],{className:purchaseRowClass(record),category,hidden});
   });
-  const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}</div>`;
+  const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}
+    <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output></div>`;
   const headers=['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
