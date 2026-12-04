@@ -131,7 +131,7 @@ try {
   assert.match(await get(direct),/京东直发 · 采购单号 JD-123/);
   await post(direct+'/shipping',{day,carrier:'京东快递',tracking:'JD10001',payer:'seller'});
   await post(direct+'/complete',{day});
-  assert.ok((await get(exportSale)).includes('"DIRECT-1","'+day+'","成交","229","0","180","0","0","49"'));
+  assert.ok((await get(exportSale)).includes('"DIRECT-1","'+day+'","成交","229","0","180","0","1.37","47.63"'));
   assert.match(await get('/inventory'),/<td>3<\/td><td>0<\/td><td>0<\/td>/);
   const directLine=(await get(direct)).match(/name="line" required><option value="(\d+)"/)[1];
   await post(direct+'/add',{day,line:directLine,qty:'0',refund:'10'});

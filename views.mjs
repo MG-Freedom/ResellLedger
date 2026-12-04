@@ -15,6 +15,7 @@ function carrierSelect(current='',optional=false) {
 const payers=[['seller','卖家'],['buyer','买家'],['platform','平台补贴']];
 const field=(label,name,type='text',value='',attributes='')=>`<label>${label}<input type="${type}" name="${name}" value="${h(value)}" ${attributes}></label>`;
 const amount=(label,name,value=0)=>field(label,name,'number',yuan(value),'min="0" step="0.01"');
+const worryFree=(checked=false)=>`<label class="checkbox"><input type="checkbox" name="worry_free"${checked?' checked':''}>无忧卖</label>`;
 const qty=(value=1)=>field('数量','qty','number',value,'min="1" required');
 const date=(label='日期',value=today())=>field(label,'day','date',value,'required');
 const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
@@ -191,14 +192,14 @@ export function ordersPage() {
     field('商品名称','direct_name','text','','required')+field('数量','direct_qty','number',1,'min="1" required')+
     field('采购总成本（含采购运费）','direct_cost','number','','min="0" step="0.01" required')+'</div></fieldset>';
   return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、SN 码、类型、买家、状态"')+orderTable(listOrders(),true))+
-    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('平台手续费','fee')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
+    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+worryFree()+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
 }
 export function orderPage(id) {
   const o=order(id);
   const detail=lines(id);
   const endpoint='/orders/'+id;
   const action=(name,fields,label)=>form(endpoint+'/'+name,fields,label);
-  const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 手续费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
+  const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 平台服务费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
     (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
     (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
   if(!o.platform && o.status!=='cancelled') {
@@ -217,6 +218,9 @@ export function orderPage(id) {
     });
     if(replacements.length) sections.push(card('更换商品批次',replacements.join('')));
   }
+  sections.push(card('平台服务费',`<p>${o.fee_manual?'已保存费用':o.completed?'按成交统计自动计算':'成交后自动计算'}</p>`+
+    action('fee_settings',worryFree(o.worry_free),'保存并使用自动计费')+
+    action('fee',amount('账单实扣服务费合计','fee',o.fee),'按账单金额保存')));
   sections.push(card('SN 码备注',action('sn',field('SN 码备注','sn_note','text',o.sn_note),'保存 SN 码备注')));
   sections.push('<section id="ordered-time"><h2>修改下单时间</h2>'+
     action('ordered',field('下单时间（北京时间）','day','datetime-local',o.day+'T'+(o.ordered_time??'00:00'),'required'),'保存下单时间')+
@@ -251,7 +255,9 @@ export function home() {
   const after=all("SELECT orders.*,d.platform FROM orders LEFT JOIN direct_shipments d ON d.order_id=orders.id WHERE status IN ('refund_open','inspection') ORDER BY id DESC");
   const saleShipping=metrics(entries.filter(e=>e.label==='成交'),'shipping');
   const testShipping=testShippingCost(month);
-  const netProfit=metrics(entries,'profit')-testShipping;
+  const saleFees=metrics(entries,'fee');
+  const testFees=metrics(report(month,'test'),'fee');
+  const netProfit=metrics(entries,'profit')-testShipping-testFees;
   const profitTile=tile('本月已确认利润',(netProfit<0?'-':'')+'¥'+yuan(Math.abs(netProfit)));
   const shippingTile=`<div class="tile shipping-tile" tabindex="0" aria-describedby="shipping-breakdown">
     <span>本月快递成本</span><strong>¥${yuan(saleShipping+testShipping)}</strong>
@@ -260,17 +266,19 @@ export function home() {
       <div>刷单 <b>¥${yuan(testShipping)}</b></div>
     </div>
   </div>`;
-  return layout('工作台',`<div class="tiles">${tile('本月成交额','¥'+yuan(metrics(entries,'sales')))}${profitTile}${shippingTile}${tile('当前库存成本','¥'+yuan(inventoryValue()))}</div>`+
+  const feeTile=tile('本月平台服务费','¥'+yuan(saleFees+testFees));
+  return layout('工作台',`<div class="tiles">${tile('本月成交额','¥'+yuan(metrics(entries,'sales')))}${profitTile}${shippingTile}${feeTile}${tile('当前库存成本','¥'+yuan(inventoryValue()))}</div>`+
     card('待发货（'+waiting.length+'）',orderTable(waiting))+card('待处理售后（'+after.length+'）',orderTable(after)));
 }
-export const columns=(type)=>type==='test'?[['sales','刷单金额'],['qty','商品数'],['shipping','快递成本']]:[['sales','成交额'],['refund','退款额'],['cost','商品成本'],['shipping','快递成本'],['fee','手续费'],['profit','利润']];
+export const columns=(type)=>type==='test'?[['sales','刷单金额'],['qty','商品数'],['shipping','快递成本'],['fee','平台服务费']]:[['sales','成交额'],['refund','退款额'],['cost','商品成本'],['shipping','快递成本'],['fee','平台服务费'],['profit','利润']];
 export function reports(month,type) {
   const entries=report(month,type);
   const cols=columns(type);
   const amounts=cols.map(([key,label])=>tile(label,key==='qty'?metrics(entries,key):'¥'+yuan(metrics(entries,key))));
-  if(type==='test') amounts.unshift(tile('刷单订单数',entries.length));
+  if(type==='test') amounts.unshift(tile('刷单订单数',entries.filter(entry=>entry.label==='刷单').length));
   else {
     const count=entries.filter(e=>e.label==='成交').length;
+    amounts.splice(1,0,tile('交易成功笔数',count+' 笔'));
     const net=metrics(entries,'sales')-metrics(entries,'refund');
     amounts.push(tile('利润率',net?(metrics(entries,'profit')/net*100).toFixed(1)+'%':'—'),tile('客单价',count?'¥'+yuan(metrics(entries,'sales')/count):'—'),tile('月末库存成本','¥'+yuan(monthEndInventory(month))));
   }
