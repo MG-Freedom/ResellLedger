@@ -176,9 +176,13 @@ function orderTable(items,showDeadline=false) {
   ])));
 }
 export function ordersPage() {
-  const lots=all(`SELECT b.*,p.sku,p.name,i.note FROM lots b JOIN products p ON p.id=b.product
+  const lots=all(`SELECT b.*,p.sku,p.name,p.grade,i.note FROM lots b JOIN products p ON p.id=b.product
     LEFT JOIN purchases i ON i.id=b.purchase ORDER BY (b.available>0) DESC,b.id DESC`);
-  const options=lots.map(b=>[b.id,`${b.name} · ${b.sku} · 批次 ${b.id}（可售 ${b.available}）`,purchaseSerial(b.note)]);
+  const options=lots.map(b=>[
+    b.id,
+    [b.name,b.sku,b.grade?.trim()||'成色未登记',`批次 ${b.id}（可售 ${b.available}）`].join(' · '),
+    purchaseSerial(b.note)
+  ]);
   const hasStock=options.length>0;
   const modes=hasStock?[['stock','库存发货'],['direct','平台直发']]:[['direct','平台直发']];
   const stockFields=hasStock?'<fieldset class="fulfillment" data-fulfillment="stock">'+repeat(select('商品批次','lot',options)+qty())+'</fieldset>':'';
