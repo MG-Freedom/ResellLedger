@@ -20,7 +20,7 @@ const date=(label='日期',value=today())=>field(label,'day','date',value,'requi
 const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
 const card=(title,body)=>`<section><h2>${title}</h2>${body}</section>`;
-const row=(values,{stockUnits,className}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${className?` class="${h(className)}"`:''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+const row=(values,{stockUnits,className,category,hidden}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${className?` class="${h(className)}"`:''}${category?` data-purchase-category="${h(category)}"`:''}${hidden?' hidden':''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
 const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">暂无记录</p>';
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
@@ -124,27 +124,32 @@ function purchaseRowClass(record) {
   if(record.functional_issue?.trim()) return 'purchase-functional-issue';
 }
 export function purchases(filter='all') {
+  const modes=new Map([['all','全部'],['returns','退货商品'],['issues','待登记退货商品']]);
+  if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.return_status,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
     ORDER BY b.id DESC`);
-  const shown=records.filter(record=>{
-    if(filter==='issues') return record.return_status==='none'&&Boolean(record.functional_issue?.trim());
-    if(filter==='returns') return ['pending','returned'].includes(record.return_status);
-    return true;
+  let visibleCount=0;
+  const rows=records.map(record=>{
+    const category=['pending','returned'].includes(record.return_status)?'returns':
+      record.return_status==='none'&&record.functional_issue?.trim()?'issues':'normal';
+    const hidden=filter!=='all'&&filter!==category;
+    if(!hidden) visibleCount++;
+    return row([
+      record.purchase,h(record.day),h(record.source),h(record.sku+' · '+record.name),record.id,record.qty,
+      yuan(record.price),yuan(record.freight),purchaseNote(record),h(record.functional_issue||'—'),
+      h(purchaseReturnStatuses.get(record.return_status)),
+      `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`
+    ],{className:purchaseRowClass(record),category,hidden});
   });
-  const modes=[
-    ['all','/purchases','全部进货记录'],
-    ['returns','/purchases?returns=1','退货商品'],
-    ['issues','/purchases?issues=1','待登记退货商品']
-  ];
-  const toggle='<p>'+modes.filter(([mode])=>mode!==filter)
-    .map(([,path,label])=>`<a href="${path}">查看${label}</a>`).join('　')+'</p>';
-  const heading=filter==='all'?'进货记录':modes.find(([mode])=>mode===filter)[2];
-  return layout('进货管理',(filter!=='all'?'':card('确认入库',products.length?form('/purchases',purchaseFields()+
-    repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>'))+
-    card(heading,toggle+table(['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','退货状态','操作'],shown.map(b=>row([b.purchase,h(b.day),h(b.source),h(b.sku+' · '+b.name),b.id,b.qty,yuan(b.price),yuan(b.freight),purchaseNote(b),h(b.functional_issue||'—'),h(purchaseReturnStatuses.get(b.return_status)),`<a href="/purchases/${b.purchase}/edit" aria-label="编辑进货单 ${b.purchase}">编辑</a>`],{className:purchaseRowClass(b)})))));
+  const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}</div>`;
+  const headers=['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','退货状态','操作'];
+  const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
+  return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
+    repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
+    card('进货记录','<div id="purchase-records">'+toggle+table(headers,rows)+empty+'</div>'));
 }
 function orderBadge(kind,label) {
   return `<span class="order-badge order-badge--${h(kind)}">${h(label)}</span>`;

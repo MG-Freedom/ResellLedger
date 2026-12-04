@@ -94,6 +94,18 @@ if(orderCountdowns.length) {
 document.querySelector('form[data-auto-submit]')?.addEventListener('change',event=>{
   event.currentTarget.requestSubmit();
 });
+const purchaseRecords=document.querySelector('#purchase-records');
+if(purchaseRecords) {
+  const filter=purchaseRecords.querySelector('select[name="filter"]');
+  const rows=[...purchaseRecords.querySelectorAll('[data-purchase-category]')];
+  const empty=purchaseRecords.querySelector('[data-purchase-empty]');
+  function filterPurchaseRecords() {
+    for(const row of rows) row.hidden=filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value;
+    if(empty) empty.hidden=rows.some(row=>!row.hidden);
+  }
+  filter.addEventListener('change',filterPurchaseRecords);
+  window.addEventListener('pageshow',filterPurchaseRecords);
+}
 for(const link of document.querySelectorAll('.purchase-photo-link')) {
   const preview=link.querySelector('img');
   function positionPreview() {

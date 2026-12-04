@@ -141,9 +141,10 @@ createServer(async (request,response)=>{
     const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
     const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+))?$/);
     if(request.method==='GET') {
-      if(path==='/purchases') return send(response,200,view.purchases(
-        url.searchParams.get('issues')==='1'?'issues':url.searchParams.get('returns')==='1'?'returns':'all'
-      ));
+      if(path==='/purchases') {
+        const previousFilter=url.searchParams.get('issues')==='1'?'issues':url.searchParams.get('returns')==='1'?'returns':'all';
+        return send(response,200,view.purchases(url.searchParams.get('filter')??previousFilter));
+      }
       if(defaultPages.has(path)) return send(response,200,defaultPages.get(path)());
       if(editPath) {
         const product=ledger.one('SELECT * FROM products WHERE id=?',Number(editPath[1]));
