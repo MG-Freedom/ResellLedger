@@ -128,6 +128,8 @@ createServer(async (request,response)=>{
   response.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   const url=new URL(request.url,'http://localhost');
   const path=url.pathname;
+  const purchasePost=request.method==='POST'&&(path==='/purchases'||/^\/purchases\/\d+\/edit$/.test(path));
+  const purchaseJson=purchasePost&&request.headers.accept==='application/json';
   if(request.method==='GET' && files.has(path)) {
     const [type,body]=files.get(path);
     return send(response,200,body,type);
@@ -190,6 +192,7 @@ createServer(async (request,response)=>{
       }
       if(purchaseForm) {
         await savePurchase(form,purchaseEditPath?Number(purchaseEditPath[1]):undefined);
+        if(purchaseJson) return send(response,200,JSON.stringify({location:'/purchases'}),'application/json; charset=utf-8');
         return redirect(response,'/purchases');
       }
       if(path==='/orders') {
@@ -211,6 +214,7 @@ createServer(async (request,response)=>{
       console.error(error);
       message='保存失败，请检查录入的数据';
     }
+    if(purchaseJson) return send(response,400,JSON.stringify({message}),'application/json; charset=utf-8');
     send(response,400,view.layout('操作未完成','<section><p role="alert">'+view.escape(message)+'</p><button type="button" data-back>返回上一页</button></section>'));
   }
 }).listen(port,host,()=>{

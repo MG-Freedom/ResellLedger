@@ -135,6 +135,24 @@ for(const upload of document.querySelectorAll('.purchase-photo-upload')) {
   const input=upload.querySelector('input[type="file"]');
   const status=upload.querySelector('[data-purchase-photo-status]');
   let selected=[];
+  let saving=false;
+  input.form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(saving) return;
+    saving=true;
+    try {
+      const response=await fetch(input.form.action,{
+        method:'POST',headers:{Accept:'application/json'},body:new FormData(input.form)
+      });
+      const result=await response.json();
+      if(response.ok) location.assign(result.location);
+      else window.alert(result.message);
+    } catch {
+      window.alert('保存失败，请稍后重试。');
+    } finally {
+      saving=false;
+    }
+  });
   upload.querySelector('[data-add-purchase-photo]').addEventListener('click',()=>input.click());
   input.addEventListener('change',()=>{
     const next=[...selected,...input.files];

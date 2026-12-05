@@ -83,6 +83,8 @@ export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE pur
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
 export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货']]);
+const purchaseSerialKey=note=>(note??'').trim().replace(/^SN\s*(?:码)?\s*[:：]\s*/i,'').toUpperCase();
+
 export function purchase(form,editId) {
   const existing=editId===undefined?null:purchaseRecord(editId);
   check(editId===undefined||existing,'进货单不存在');
@@ -99,8 +101,15 @@ export function purchase(form,editId) {
       ?(batch.allocation/100).toFixed(2):'';
   });
   const day=date(form.get('day'));
-  const source=required(form.get('source'));
-  const note=form.get('note');
+  const enteredSource=required(form.get('source'));
+  const source=enteredSource==='拍拍二手自营'?'拍拍二手':enteredSource;
+  const note=form.get('note')?.trim()??existing?.note??'';
+  const serial=purchaseSerialKey(note);
+  if(serial&&serial!==purchaseSerialKey(existing?.note)) {
+    const duplicate=all("SELECT id,note FROM purchases WHERE id<>? AND note IS NOT NULL ORDER BY id",editId??0)
+      .find(record=>purchaseSerialKey(record.note)===serial);
+    check(!duplicate,`SN 码已存在（进货单 #${duplicate?.id}），不能重复入库`);
+  }
   const issue=form.has('functional_issue')?form.get('functional_issue').trim():existing?.functional_issue??'';
   const warranty=form.has('warranty')?form.get('warranty').trim():existing?.warranty??'';
   const returnStatus=form.get('return_status')??existing?.return_status??'none';
@@ -410,6 +419,7 @@ transaction(()=>{
     run('INSERT INTO migrations(name) VALUES (?)',feeMigration);
   }
   const migration='test-orders-keep-inventory';
+  run("UPDATE purchases SET source='拍拍二手' WHERE TRIM(source)='拍拍二手自营'");
   if(one('SELECT name FROM migrations WHERE name=?',migration)) return;
   for(const item of all("SELECT * FROM orders WHERE type='test' AND (status='pending' OR shipped IS NOT NULL)")) {
     const history=returns(item.id);
