@@ -94,6 +94,53 @@ if(orderCountdowns.length) {
 document.querySelector('form[data-auto-submit]')?.addEventListener('change',event=>{
   event.currentTarget.requestSubmit();
 });
+const reportFilter=document.querySelector('[data-report-filter]');
+if(reportFilter) {
+  const period=reportFilter.elements.period;
+  const {start,end}=reportFilter.elements;
+  const dates=reportFilter.querySelector('[data-custom-dates]');
+  const updateDates=()=>{
+    const custom=period.value==='custom';
+    dates.hidden=!custom;
+    for(const input of dates.querySelectorAll('input')) {
+      input.disabled=!custom;
+      input.required=custom;
+    }
+  };
+  reportFilter.addEventListener('change',event=>{
+    updateDates();
+    if(event.target===period&&period.value==='custom') {
+      start.value='';
+      end.value='';
+      end.setCustomValidity('');
+      start.focus();
+      return;
+    }
+    end.setCustomValidity(period.value==='custom'&&start.value&&end.value&&start.value>end.value
+      ?'结束日期不能早于开始日期':'');
+    if(period.value==='custom'&&(!start.value||!end.value)) return;
+    reportFilter.requestSubmit();
+  });
+  updateDates();
+}
+const purchaseReturnScrollKey='purchase-return-scroll';
+document.addEventListener('click',event=>{
+  const link=event.target.closest('a[href^="/purchases/"]');
+  if(!link||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey) return;
+  const destination=new URL(link.href);
+  if(!/^\/purchases\/\d+\/edit$/.test(destination.pathname)) return;
+  sessionStorage.setItem(purchaseReturnScrollKey,JSON.stringify({
+    path:location.pathname,top:window.scrollY,left:window.scrollX
+  }));
+});
+window.addEventListener('pageshow',()=>{
+  const saved=sessionStorage.getItem(purchaseReturnScrollKey);
+  if(!saved) return;
+  const position=JSON.parse(saved);
+  if(position.path!==location.pathname) return;
+  sessionStorage.removeItem(purchaseReturnScrollKey);
+  requestAnimationFrame(()=>window.scrollTo({top:position.top,left:position.left,behavior:'instant'}));
+});
 const purchaseRecords=document.querySelector('#purchase-records');
 if(purchaseRecords) {
   const filter=purchaseRecords.querySelector('select[name="filter"]');

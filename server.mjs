@@ -142,6 +142,9 @@ createServer(async (request,response)=>{
     }
     const editPath=path.match(/^\/inventory\/(\d+)\/edit$/);
     const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
+    const purchaseOrigin=url.searchParams.get('from')??'';
+    const purchaseReturn=purchaseEditPath&&/^\/(?:inventory(?:\/\d+\/edit)?|orders)$/.test(purchaseOrigin)
+      ?purchaseOrigin:'/purchases';
     const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+))?$/);
     if(request.method==='GET') {
       if(path==='/purchases') {
@@ -156,17 +159,17 @@ createServer(async (request,response)=>{
       if(purchaseEditPath) {
         const id=Number(purchaseEditPath[1]);
         const purchase=ledger.purchaseRecord(id);
-        if(purchase) return send(response,200,view.editPurchase(purchase,ledger.purchaseLots(id)));
+        if(purchase) return send(response,200,view.editPurchase(purchase,ledger.purchaseLots(id),purchaseReturn));
       }
       if(orderPath && !orderPath[2] && ledger.order(Number(orderPath[1]))) return send(response,200,view.orderPage(Number(orderPath[1])));
       if(path==='/reports'||path==='/export') {
-        const month=url.searchParams.get('month')??ledger.today().slice(0,7);
+        const range=ledger.reportRange(url.searchParams);
         const type=url.searchParams.get('type')??'all';
-        ledger.check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && ['all','sale','test'].includes(type),'筛选条件无效');
-        if(path==='/reports') return send(response,200,view.reports(month,type));
+        ledger.check(['all','sale','test'].includes(type),'筛选条件无效');
+        if(path==='/reports') return send(response,200,view.reports(range,type));
         const columns=view.columns(type);
-        const rows=[['订单号','日期','事项',...columns.map(c=>c[1])],...ledger.report(month,type).map(e=>[e.number,e.day,e.label,...columns.map(([key])=>(e[key]??0)/(key==='qty'?1:100))])];
-        response.setHeader('Content-Disposition','attachment; filename="resellledger-'+type+'-'+month+'.csv"');
+        const rows=[['订单号','日期','事项',...columns.map(c=>c[1])],...ledger.report(range,type).map(e=>[e.number,e.day,e.label,...columns.map(([key])=>(e[key]??0)/(key==='qty'?1:100))])];
+        response.setHeader('Content-Disposition','attachment; filename="resellledger-'+type+'-'+(range.start?range.start+'_'+range.end:'all')+'.csv"');
         return send(response,200,'\ufeff'+rows.map(row=>row.map(csvCell).join(',')).join('\r\n'),'text/csv; charset=utf-8');
       }
       const image=path.match(/^\/(images|image-preview)\/([a-f0-9-]{36}\.(png|jpg|webp|gif))$/);
@@ -192,8 +195,8 @@ createServer(async (request,response)=>{
       }
       if(purchaseForm) {
         await savePurchase(form,purchaseEditPath?Number(purchaseEditPath[1]):undefined);
-        if(purchaseJson) return send(response,200,JSON.stringify({location:'/purchases'}),'application/json; charset=utf-8');
-        return redirect(response,'/purchases');
+        if(purchaseJson) return send(response,200,JSON.stringify({location:purchaseReturn}),'application/json; charset=utf-8');
+        return redirect(response,purchaseReturn);
       }
       if(path==='/orders') {
         const id=ledger.transaction(()=>ledger.createOrder(form));
@@ -202,8 +205,10 @@ createServer(async (request,response)=>{
       if(orderPath && (orderActions.has(orderPath[2])||returnActions.has(orderPath[2]))) {
         const id=Number(orderPath[1]);
         const action=orderPath[2];
+        const fromList=['shipping','complete'].includes(action)&&form.get('from_list')==='1';
+        if(fromList&&action==='complete') form.set('day',ledger.today());
         ledger.transaction(()=> (orderActions.has(action)?ledger.changeOrder:ledger.afterSales)(id,action,form));
-        return redirect(response,'/orders/'+id);
+        return redirect(response,fromList?'/orders':'/orders/'+id);
       }
     }
     send(response,404,view.layout('页面不存在','<p><a href="/">返回工作台</a></p>'));

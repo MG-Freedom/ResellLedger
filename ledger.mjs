@@ -67,9 +67,9 @@ export const listOrders=()=>all(`SELECT o.*,d.platform,${autoCompleteTime} AS au
   LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY o.id DESC`);
 export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCompleteTime} AS auto_complete_at FROM orders o
   LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?`,id);
-export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
+export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.purchase,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
 export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
-const shipmentCost=(line,batch)=>line.qty*batch.price+Math.round(line.qty*batch.allocation/batch.batch_qty);
+export const shipmentCost=(line,batch)=>line.qty*batch.price+Math.round(line.qty*batch.allocation/batch.batch_qty);
 function stock(lot,available,held,inspection,reason,day=today()) {
   const result = run('UPDATE lots SET available=available+?,held=held+?,inspection=inspection+? WHERE id=? AND available+?>=0 AND held+?>=0 AND inspection+?>=0',available,held,inspection,lot,available,held,inspection);
   check(result.changes,'库存不足或状态已经变更');
@@ -242,14 +242,18 @@ export function changeOrder(id,action,form) {
     if(item.status==='pending' && usesStock) for(const line of lines(id)) stock(line.lot,line.qty,-line.qty,0,'取消订单 '+item.number);
     updateStatus('cancelled');
   } else if(action==='shipping') {
+    const fromList=form.get('from_list')==='1';
+    if(fromList) check(item.status==='pending','只有待发货订单可以从列表发货');
     check(item.status==='pending'||item.shipped,'订单尚不能登记发货');
-    const [day,enteredTime]=orderDateTime(form.get('day'),'请选择有效的发货时间');
+    const [day,enteredTime]=orderDateTime(fromList?beijingMinute():form.get('day'),'请选择有效的发货时间');
     const time=enteredTime??item.shipped_time;
     check(orderedBeforeShipping(item.day,item.ordered_time,day,time) && (!item.completed||day<=item.completed),'发货时间须在下单后、成交前');
-    const payer=form.get('payer');
+    const payer=fromList?item.payer:form.get('payer');
     check(['seller','buyer','platform'].includes(payer),'请选择运费承担方');
-    const freight=form.has('freight')?money(form.get('freight')):item.freight;
-    const values=[day,required(form.get('carrier')),required(form.get('tracking')),freight,payer,money(form.get('subsidy')),form.get('note')];
+    const freight=!fromList&&form.has('freight')?money(form.get('freight')):item.freight;
+    const carrier=fromList?item.carrier:required(form.get('carrier'));
+    const tracking=required(fromList?item.tracking:form.get('tracking'));
+    const values=[day,carrier,tracking,freight,payer,fromList?item.subsidy:money(form.get('subsidy')),fromList?item.shipping_note:form.get('note')];
     if(item.status==='pending') {
       if(usesStock) for(const line of lines(id)) {
         stock(line.lot,0,-line.qty,0,'发货 '+item.number,day);
@@ -357,16 +361,45 @@ export function testShippingCost(month) {
     WHERE type='test' AND shipped LIKE ? AND payer<>'buyer'`,month+'-%').total;
 }
 
-export function report(month,type) {
+export const reportPeriods=[['today','今日'],['yesterday','昨日'],['week','本周'],['last-week','上周'],['month','本月'],['last-month','上月'],['year','本年'],['last-year','上年'],['all','全部'],['custom','自定义']];
+export function reportRange(params) {
+  const current=today();
+  const [year,month,day]=current.split('-').map(Number);
+  const iso=(y,m,d)=>new Date(Date.UTC(y,m-1,d)).toISOString().slice(0,10);
+  const legacyMonth=params.get('month');
+  if(!params.has('period')&&legacyMonth!==null) {
+    check(/^\d{4}-(0[1-9]|1[0-2])$/.test(legacyMonth),'筛选条件无效');
+    const [y,m]=legacyMonth.split('-').map(Number);
+    return {period:'custom',start:legacyMonth+'-01',end:iso(y,m+1,0)};
+  }
+  const period=params.get('period')??'month';
+  const monday=day-(new Date(current).getUTCDay()+6)%7;
+  const ranges={
+    today:[current,current],yesterday:[iso(year,month,day-1),iso(year,month,day-1)],
+    week:[iso(year,month,monday),iso(year,month,monday+6)],
+    'last-week':[iso(year,month,monday-7),iso(year,month,monday-1)],
+    month:[iso(year,month,1),iso(year,month+1,0)],
+    'last-month':[iso(year,month-1,1),iso(year,month,0)],
+    year:[iso(year,1,1),iso(year,12,31)],
+    'last-year':[iso(year-1,1,1),iso(year-1,12,31)],all:['','']
+  };
+  check(reportPeriods.some(([key])=>key===period),'筛选条件无效');
+  const [start,end]=period==='custom'?[date(params.get('start')),date(params.get('end'))]:ranges[period];
+  check(start<=end,'开始日期不能晚于结束日期');
+  return {period,start,end};
+}
+export function report(range,type) {
   const entries=[];
-  const matches=day=>day?.startsWith(month);
+  const matches=day=>day&&(!range.start||day>=range.start)&&(!range.end||day<=range.end);
   const add=(o,day,label,values)=>entries.push({number:o.number,id:o.id,day,label,...values});
   for(const o of all("SELECT * FROM orders WHERE type=? OR (?='all' AND type IN ('sale','test')) ORDER BY id DESC",type,type)) {
     if(type==='all'&&o.type==='test') {
       if(matches(o.shipped)&&o.payer!=='buyer'&&o.freight) {
         add(o,o.shipped,'刷单快递成本',{shipping:o.freight,profit:-o.freight});
       }
-      if(matches(o.completed)&&o.fee) add(o,o.completed,'刷单服务费',{fee:o.fee,profit:-o.fee});
+      if(matches(o.completed)) {
+        add(o,o.completed,'刷单成交',{sales:o.amount+o.buyer_freight,fee:o.fee,profit:-o.fee});
+      }
       continue;
     }
     const detail=lines(o.id);
@@ -389,9 +422,9 @@ export function report(month,type) {
   return entries.sort((a,b)=>b.day.localeCompare(a.day)||b.id-a.id);
 }
 export const inventoryValue=()=>one('SELECT COALESCE(SUM(ROUND((available+held+inspection)*(price+1.0*allocation/qty))),0) AS total FROM lots').total;
-export function monthEndInventory(month) {
+export function inventoryAt(day) {
   return one(`SELECT COALESCE(SUM(ROUND(balance.quantity*(b.price+1.0*b.allocation/b.qty))),0) AS total
-    FROM lots b JOIN (SELECT lot,SUM(quantity) AS quantity FROM stock_movements WHERE day<=? GROUP BY lot) balance ON b.id=balance.lot`,month+'-31').total;
+    FROM lots b JOIN (SELECT lot,SUM(quantity) AS quantity FROM stock_movements WHERE day<=? GROUP BY lot) balance ON b.id=balance.lot`,day).total;
 }
 
 transaction(()=>{
