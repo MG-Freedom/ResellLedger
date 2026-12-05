@@ -158,9 +158,8 @@ export function createOrder(form) {
   const lots=form.getAll('lot');
   const quantities=form.getAll('qty');
   if(!direct) check(lots.length>0 && lots.length<=100 && new Set(lots).size===lots.length,'请选择不同批次的订单明细');
-  const fee=money(form.get('fee'));
-  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking,ordered_time,sn_note,fee_manual,worry_free) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-    required(form.get('number')),day,form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),fee,money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null,time,form.get('sn_note')?.trim()||null,Number(fee!==0),Number(form.has('worry_free'))).lastInsertRowid);
+  const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking,ordered_time,sn_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    required(form.get('number')),day,form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),0,money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null,time,form.get('sn_note')?.trim()||null).lastInsertRowid);
   if(direct) {
     const platform=form.get('platform');
     check(directPlatforms.includes(platform),'请选择采购平台');
@@ -180,24 +179,10 @@ function orderDateTime(value,message='请选择有效的下单时间') {
 function orderedBeforeShipping(day,time,shipped,shippedTime) {
   return day<shipped || (day===shipped && (!time||!shippedTime||time<=shippedTime));
 }
-function recalculateFees(month) {
-  const completed=all(`SELECT id,amount,buyer_freight,fee,fee_manual,worry_free FROM orders
-    WHERE completed LIKE ? ORDER BY completed,completion_sequence,id`,month+'-%');
-  let total=0;
-  for(const [index,item] of completed.entries()) {
-    const gross=item.amount+item.buyer_freight;
-    total+=gross;
-    if(item.fee_manual) continue;
-    const base=Math.min(6000,Math.round(gross*6/1000));
-    const extra=Math.round(item.amount/100);
-    const highVolume=index>=10 && total>1000000;
-    const fee=base+(highVolume?extra:0)+(item.worry_free?extra:0);
-    if(fee!==item.fee) run('UPDATE orders SET fee=? WHERE id=?',fee,item.id);
-  }
-}
+const platformFeeSql='ROUND((COALESCE(amount,0)+COALESCE(buyer_freight,0))*16.0/1000)';
 function markCompleted(id,day,message) {
-  const sequence=audit('订单',id,message).lastInsertRowid;
-  run("UPDATE orders SET completed=?,completion_sequence=?,status=CASE WHEN status='shipped' THEN 'completed' ELSE status END WHERE id=?",day,sequence,id);
+  run(`UPDATE orders SET completed=?,fee=${platformFeeSql},status=CASE WHEN status='shipped' THEN 'completed' ELSE status END WHERE id=?`,day,id);
+  audit('订单',id,message);
   run('DELETE FROM order_deadlines WHERE order_id=?',id);
 }
 export function changeOrder(id,action,form) {
@@ -229,14 +214,6 @@ export function changeOrder(id,action,form) {
     }
     run('UPDATE lines SET lot=?,cost=? WHERE id=?',lot,cost,line.id);
     audit('订单',id,'更换商品批次 #'+line.lot+' → #'+lot);
-  } else if(action==='fee') {
-    const fee=money(required(form.get('fee')));
-    run('UPDATE orders SET fee=?,fee_manual=1 WHERE id=?',fee,id);
-    audit('订单',id,'修改平台服务费 '+(item.fee/100).toFixed(2)+' → '+(fee/100).toFixed(2));
-  } else if(action==='fee_settings') {
-    run('UPDATE orders SET worry_free=?,fee_manual=0,fee=0 WHERE id=?',Number(form.has('worry_free')),id);
-    if(item.completed) recalculateFees(item.completed.slice(0,7));
-    audit('订单',id,form.has('worry_free')?'启用自动计费（无忧卖）':'启用自动计费');
   } else if(action==='sn') {
     run('UPDATE orders SET sn_note=? WHERE id=?',form.get('sn_note')?.trim()||null,id);
     audit('订单',id,'修改 SN 码备注');
@@ -285,7 +262,6 @@ export function changeOrder(id,action,form) {
     const day=date(form.get('day'));
     check(day>=item.shipped,'成交日期不得早于发货');
     markCompleted(id,day,'确认成交 '+day);
-    recalculateFees(day.slice(0,7));
   } else if(action==='type') {
     check(item.status!=='cancelled','已取消订单不能修改类型');
     const type=kind(form.get('type'));
@@ -312,14 +288,11 @@ export function completeDueOrders(now=Date.now()) {
     const due=all(`SELECT o.id,o.shipped,${autoCompleteTime} AS due FROM orders o
       WHERE o.status='shipped' AND o.completed IS NULL AND ${autoCompleteTime}<=?
       AND o.shipped||'T'||COALESCE(o.shipped_time,'00:00')<=? ORDER BY due,o.id`,currentMinute,currentMinute);
-    const months=new Set();
     for(const item of due) {
       const dueDay=item.due.slice(0,10);
       const completedDay=item.shipped>dueDay?item.shipped:dueDay;
       markCompleted(item.id,completedDay,'到期自动确认成交 '+item.due);
-      months.add(completedDay.slice(0,7));
     }
-    for(const month of months) recalculateFees(month);
   });
 }
 function refreshAfterSales(id) {
@@ -378,7 +351,14 @@ export function report(month,type) {
   const entries=[];
   const matches=day=>day?.startsWith(month);
   const add=(o,day,label,values)=>entries.push({number:o.number,id:o.id,day,label,...values});
-  for(const o of all('SELECT * FROM orders WHERE type=? ORDER BY id DESC',type)) {
+  for(const o of all("SELECT * FROM orders WHERE type=? OR (?='all' AND type IN ('sale','test')) ORDER BY id DESC",type,type)) {
+    if(type==='all'&&o.type==='test') {
+      if(matches(o.shipped)&&o.payer!=='buyer'&&o.freight) {
+        add(o,o.shipped,'刷单快递成本',{shipping:o.freight,profit:-o.freight});
+      }
+      if(matches(o.completed)&&o.fee) add(o,o.completed,'刷单服务费',{fee:o.fee,profit:-o.fee});
+      continue;
+    }
     const detail=lines(o.id);
     if(type==='test') {
       if(matches(o.day)&&o.status!=='cancelled') add(o,o.day,'刷单',{sales:o.amount,qty:detail.reduce((sum,l)=>sum+l.qty,0),shipping:o.freight});
@@ -405,12 +385,6 @@ export function monthEndInventory(month) {
 }
 
 transaction(()=>{
-  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='fee_manual')) {
-    db.exec(`ALTER TABLE orders ADD COLUMN fee_manual INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE orders ADD COLUMN worry_free INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE orders ADD COLUMN completion_sequence INTEGER NOT NULL DEFAULT 0;
-      UPDATE orders SET fee_manual=1 WHERE completed IS NOT NULL OR fee<>0;`);
-  }
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='shipped_time')) {
     db.exec('ALTER TABLE orders ADD COLUMN shipped_time TEXT');
   }
@@ -425,6 +399,11 @@ transaction(()=>{
   }
   if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='return_status')) {
     db.exec("ALTER TABLE purchases ADD COLUMN return_status TEXT NOT NULL DEFAULT 'none'");
+  }
+  const feeMigration='uniform-platform-fee-1.6';
+  if(!one('SELECT name FROM migrations WHERE name=?',feeMigration)) {
+    run(`UPDATE orders SET fee=${platformFeeSql} WHERE completed IS NOT NULL`);
+    run('INSERT INTO migrations(name) VALUES (?)',feeMigration);
   }
   const migration='test-orders-keep-inventory';
   if(one('SELECT name FROM migrations WHERE name=?',migration)) return;

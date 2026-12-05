@@ -116,7 +116,7 @@ function csvCell(value) {
   return '"'+cell.replaceAll('"','""')+'"';
 }
 const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
-const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace','fee','fee_settings']);
+const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace']);
 defaultPages.set('/inventory/sold',view.soldProducts);
 const returnActions=new Set(['add','receive','inspect','refund']);
 const host=process.env.HOST??'127.0.0.1';
@@ -159,8 +159,8 @@ createServer(async (request,response)=>{
       if(orderPath && !orderPath[2] && ledger.order(Number(orderPath[1]))) return send(response,200,view.orderPage(Number(orderPath[1])));
       if(path==='/reports'||path==='/export') {
         const month=url.searchParams.get('month')??ledger.today().slice(0,7);
-        const type=url.searchParams.get('type')??'sale';
-        ledger.check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && ['sale','test'].includes(type),'筛选条件无效');
+        const type=url.searchParams.get('type')??'all';
+        ledger.check(/^\d{4}-(0[1-9]|1[0-2])$/.test(month) && ['all','sale','test'].includes(type),'筛选条件无效');
         if(path==='/reports') return send(response,200,view.reports(month,type));
         const columns=view.columns(type);
         const rows=[['订单号','日期','事项',...columns.map(c=>c[1])],...ledger.report(month,type).map(e=>[e.number,e.day,e.label,...columns.map(([key])=>(e[key]??0)/(key==='qty'?1:100))])];

@@ -43,7 +43,7 @@ try {
   assert.match(await get('/inventory'),/<td>3<\/td><td>0<\/td><td>0<\/td>/);
   assert.match(await get('/reports?month='+month),/¥375\.00/);
   assert.match(await get('/orders'),/卖家运费（包邮）/);
-  const sale=await post('/orders',{day,number:'SALE-1',type:'sale',lot:'1',qty:'1',confirm:'on',amount:'180',fee:'2',freight:'10',carrier:'中通快递',tracking:'73738717039314'});
+  const sale=await post('/orders',{day,number:'SALE-1',type:'sale',lot:'1',qty:'1',confirm:'on',amount:'180',freight:'10',carrier:'中通快递',tracking:'73738717039314'});
   assert.match(await get(sale),/value="中通快递" selected/);
   assert.match(await get(sale),/name="tracking" value="73738717039314"/);
   assert.doesNotMatch(await get(sale),/物流轨迹|刷新物流/);
@@ -99,7 +99,7 @@ try {
   await post('/purchases/1/edit',{...correctedPurchase,note:'已核对'});
   assert.ok((await get('/purchases/1/edit')).includes(reportImage));
   assert.match(await get('/purchases'),/已核对/);
-  assert.ok(commercial.includes('"SALE-1","'+day+'","成交","180","0","125","10","2","43"'));
+  assert.ok(commercial.includes('"SALE-1","'+day+'","成交","180","0","125","10","2.88","42.12"'));
   assert.doesNotMatch(commercial,/TEST-/);
   assert.ok((await get('/export?month='+month+'&type=test')).includes('"TEST-1","'+day+'","刷单","180","1","10"'));
   await post(sale+'/add',{day,line:'1',qty:'0',refund:'15'});
@@ -131,7 +131,7 @@ try {
   assert.match(await get(direct),/京东直发 · 采购单号 JD-123/);
   await post(direct+'/shipping',{day,carrier:'京东快递',tracking:'JD10001',payer:'seller'});
   await post(direct+'/complete',{day});
-  assert.ok((await get(exportSale)).includes('"DIRECT-1","'+day+'","成交","229","0","180","0","1.37","47.63"'));
+  assert.ok((await get(exportSale)).includes('"DIRECT-1","'+day+'","成交","229","0","180","0","3.66","45.34"'));
   assert.match(await get('/inventory'),/<td>3<\/td><td>0<\/td><td>0<\/td>/);
   const directLine=(await get(direct)).match(/name="line" required><option value="(\d+)"/)[1];
   await post(direct+'/add',{day,line:directLine,qty:'0',refund:'10'});
