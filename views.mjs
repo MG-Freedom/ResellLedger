@@ -40,8 +40,18 @@ function productForm(action,p={},names=[]) {
     imageOptions,'保存商品','enctype="multipart/form-data"');
 }
 export function editProduct(product) {
+  const batches=all(`SELECT b.id,b.purchase,b.qty,b.available,b.held,b.inspection,
+    i.day,i.note,i.functional_issue,i.return_status
+    FROM lots b JOIN purchases i ON i.id=b.purchase WHERE b.product=? ORDER BY b.id DESC`,product.id);
+  const records=table(['批次','进货日期','SN 码','入库数量','可售','占用','待检查','功能问题','退货状态','操作'],
+    batches.map(batch=>row([
+      batch.id,h(batch.day),h(purchaseSerial(batch.note)??batch.note)||'—',
+      batch.qty,batch.available,batch.held,batch.inspection,h(batch.functional_issue)||'—',
+      h(purchaseReturnStatuses.get(batch.return_status)),
+      `<a href="/purchases/${batch.purchase}/edit">编辑进货单</a>`
+    ],{className:purchaseRowClass(batch)})));
   return layout('编辑商品',card(h(product.name),productForm('/inventory/'+product.id+'/edit',product)+
-    '<p class="form-back"><a href="/inventory">取消并返回商品库存</a></p>'));
+    '<p class="form-back"><a href="/inventory">取消并返回商品库存</a></p>')+card('进货批次',records));
 }
 function purchaseSerial(note) {
   const text=note?.trim()??'';
@@ -69,11 +79,27 @@ export function inventory() {
   const total=items.reduce((sum,p)=>sum+stockUnits(p),0);
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
     '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
-    `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div>`;
+    `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output><a href="/inventory/sold">查看已出售商品</a></div>`;
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),[...(serials.get(p.id)?.values()??[])].join('<br>')||'—',h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
   ],{stockUnits:stockUnits(p)}))))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
+}
+export function soldProducts() {
+  const items=all(`SELECT o.id,o.number,o.completed,o.status,o.sn_note,l.lot,l.qty,
+    COALESCE(p.name,d.product_name) AS name,p.sku,i.note AS purchase_note
+    FROM orders o JOIN lines l ON l.order_id=o.id
+    LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
+    LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN direct_shipments d ON d.order_id=o.id
+    WHERE o.type='sale' AND o.completed IS NOT NULL
+    ORDER BY o.completed DESC,o.id DESC,l.id`);
+  return layout('已出售商品',card('成交商品',
+    '<p><a href="/inventory">返回商品库存</a></p>'+
+    table(['商品','内部编号','批次','SN 码','成交数量','成交日期','订单','状态'],items.map(item=>row([
+      h(item.name),h(item.sku||'—'),item.lot??'—',
+      h(purchaseSerial(item.purchase_note)||item.sn_note||'—'),
+      item.qty,h(item.completed),link(item.id,item.number),h(status[item.status])
+    ])))));
 }
 export function imagePreview(filename,gallery=[]) {
   const index=gallery.indexOf(filename);
