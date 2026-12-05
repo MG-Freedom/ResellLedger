@@ -102,6 +102,7 @@ export function purchase(form,editId) {
   const source=required(form.get('source'));
   const note=form.get('note');
   const issue=form.has('functional_issue')?form.get('functional_issue').trim():existing?.functional_issue??'';
+  const warranty=form.has('warranty')?form.get('warranty').trim():existing?.warranty??'';
   const returnStatus=form.get('return_status')??existing?.return_status??'none';
   check(purchaseReturnStatuses.has(returnStatus),'请选择有效的进货退货状态');
   check(quantities.length===ids.length && prices.length===ids.length && overrides.length===ids.length,'进货明细不完整');
@@ -117,8 +118,8 @@ export function purchase(form,editId) {
     form.has('allocation')?'手动分摊合计须匹配运费和其他费用':'运费调整与已关联订单的批次成本冲突');
   let assigned=0;
   let weight=0;
-  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note,functional_issue,return_status) VALUES (?,?,?,?,?,?,?)',day,source,freight,extra,note,issue,returnStatus).lastInsertRowid);
-  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=?,functional_issue=?,return_status=? WHERE id=?',day,source,freight,extra,note,issue,returnStatus,id);
+  const id=editId??Number(run('INSERT INTO purchases(day,source,freight,extra,note,functional_issue,return_status,warranty) VALUES (?,?,?,?,?,?,?,?)',day,source,freight,extra,note,issue,returnStatus,warranty).lastInsertRowid);
+  if(existing) run('UPDATE purchases SET day=?,source=?,freight=?,extra=?,note=?,functional_issue=?,return_status=?,warranty=? WHERE id=?',day,source,freight,extra,note,issue,returnStatus,warranty,id);
   ids.forEach((product,i)=>{
     let allocation;
     if(overrides[i]==='') {
@@ -396,6 +397,9 @@ transaction(()=>{
   }
   if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='functional_issue')) {
     db.exec("ALTER TABLE purchases ADD COLUMN functional_issue TEXT NOT NULL DEFAULT ''");
+  }
+  if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='warranty')) {
+    db.exec("ALTER TABLE purchases ADD COLUMN warranty TEXT NOT NULL DEFAULT ''");
   }
   if(!all('PRAGMA table_info(purchases)').some(column=>column.name==='return_status')) {
     db.exec("ALTER TABLE purchases ADD COLUMN return_status TEXT NOT NULL DEFAULT 'none'");

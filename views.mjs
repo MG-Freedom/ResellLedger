@@ -120,6 +120,7 @@ function purchaseFields(p={}) {
   return field('进货日期','day','date',p.day??today(),p.locked?'readonly':'required')+
     field('货源','source','text',p.source,'required')+amount('进货运费','freight',p.freight)+
     field('SN 码','note','text',p.note)+field('功能问题','functional_issue','text',p.functional_issue,'placeholder="如：右摇杆漂移"')+
+    field('保修情况','warranty','text',p.warranty,'placeholder="将于 2027/3/21 结束 或 已过保"')+
     select('进货退货状态','return_status',[...purchaseReturnStatuses],p.return_status??'none')+
     '<div><label>测试报告图片<input type="file" name="report_image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+reportLink+'</div>'+
     '<div class="purchase-photo-upload"><label>商品图片（最多 5 张，每张 ≤ 7 MB）<input type="file" name="product_image" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
@@ -159,7 +160,7 @@ export function purchases(filter='all') {
   const modes=new Map([['all','全部'],['returns','退货商品'],['issues','待登记退货商品']]);
   if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
-  const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.return_status,
+  const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
     ORDER BY b.id DESC`);
@@ -169,16 +170,20 @@ export function purchases(filter='all') {
       record.return_status==='none'&&record.functional_issue?.trim()?'issues':'normal';
     const hidden=filter!=='all'&&filter!==category;
     if(!hidden) visibleCount++;
+    const productName=h(record.sku+' · '+record.name);
     return row([
-      record.purchase,h(record.day),h(record.source),h(record.sku+' · '+record.name),record.id,record.qty,
-      yuan(record.price),yuan(record.freight),purchaseNote(record),h(record.functional_issue||'—'),
+      record.purchase,h(record.day),h(record.source),
+      `<span class="purchase-record-text purchase-product-name" title="${productName}">${productName}</span>`,record.id,record.qty,
+      yuan(record.price),yuan(record.freight),purchaseNote(record),
+      record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
+      record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
       h(purchaseReturnStatuses.get(record.return_status)),
       `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`
     ],{className:purchaseRowClass(record),category,hidden});
   });
   const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}
     <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output></div>`;
-  const headers=['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','退货状态','操作'];
+  const headers=['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','保修情况','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
     repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
