@@ -15,14 +15,17 @@ document.addEventListener('click',event=>{
   }
 });
 document.addEventListener('input',event=>{
-  if(!event.target.matches('[data-search],[data-in-stock-only]')) return;
+  if(!event.target.matches('[data-search],[data-in-stock-only],[name="order_type_filter"]')) return;
   const section=event.target.closest('section');
   const query=section.querySelector('[data-search]').value.trim().toLowerCase();
   const inStockOnly=section.querySelector('[data-in-stock-only]')?.checked;
+  const orderType=section.querySelector('[name="order_type_filter"]')?.value;
   let total=0;
   for(const row of section.querySelectorAll('tbody tr')) {
     const stockUnits=Number(row.dataset.stockUnits??0);
-    row.hidden=!row.textContent.toLowerCase().includes(query)||(inStockOnly&&stockUnits<=0);
+    row.hidden=!row.textContent.toLowerCase().includes(query)||(inStockOnly&&stockUnits<=0)||
+      (orderType==='test'&&!row.querySelector('.order-badge--test'))||
+      (orderType==='sale'&&!row.querySelector('.order-badge--sale'));
     if(!row.hidden) total+=stockUnits;
   }
   const count=section.querySelector('[data-stock-total] strong');
@@ -142,6 +145,32 @@ window.addEventListener('pageshow',()=>{
   requestAnimationFrame(()=>window.scrollTo({top:position.top,left:position.left,behavior:'instant'}));
 });
 const purchaseRecords=document.querySelector('#purchase-records');
+purchaseRecords?.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-copy-sn]');
+  if(!button) return;
+  const sn=button.dataset.copySn;
+  try {
+    if(navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(sn);
+    } else {
+      const field=document.createElement('textarea');
+      field.value=sn;
+      field.className='clipboard-field';
+      document.body.append(field);
+      try {
+        field.select();
+        if(!document.execCommand('copy')) throw new Error();
+      } finally {
+        field.remove();
+        button.focus();
+      }
+    }
+    button.textContent='已复制';
+    setTimeout(()=>{ button.textContent='复制'; },1200);
+  } catch {
+    window.alert('复制失败，请手动复制 SN 码。');
+  }
+});
 function editPurchaseSalePrice(button) {
   if(button.hidden) return;
   const input=document.createElement('input');

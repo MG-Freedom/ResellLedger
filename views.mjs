@@ -196,7 +196,8 @@ export function purchases(filter='all') {
       record.price_locked?`<span title="已关联普通销售，进货单价已锁定">${yuan(record.price)}</span>`:`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${yuan(record.price)}" data-unit-price title="双击填写进货单价">${yuan(record.price)}</button>`,
       `<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,
-      `<span data-purchase-margin>${record.sale_price>0?(profit*100/(record.sale_price*record.qty)).toFixed(1)+'%':'—'}</span>`,purchaseNote(record),
+      `<span data-purchase-margin>${record.sale_price>0?(profit*100/(record.sale_price*record.qty)).toFixed(1)+'%':'—'}</span>`,
+      purchaseNote(record)+(record.note?.trim()?` <button type="button" class="purchase-copy-sn" data-copy-sn="${h(purchaseSerial(record.note)??record.note.trim())}" aria-label="复制 SN 码">复制</button>`:''),
       record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
       record.flaws?`<span class="purchase-record-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
       record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
@@ -287,7 +288,9 @@ export function ordersPage() {
     select('采购平台','platform',directPlatforms.map(name=>[name,name]))+field('采购单号','supplier_number')+
     field('商品名称','direct_name','text','','required')+field('数量','direct_qty','number',1,'min="1" required')+
     field('采购总成本（含采购运费）','direct_cost','number','','min="0" step="0.01" required')+'</div></fieldset>';
-  return layout('订单管理',card('订单列表',field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、SN 码、类型、买家、状态"')+
+  return layout('订单管理',card('订单列表','<div class="fields">'+
+    field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、SN 码、类型、买家、状态" style="width:min(330px, 100%)"')+
+    select('订单类型','order_type_filter',[['all','全部'],...types],'all')+'</div>'+
     '<div class="order-list">'+orderTable(listOrders(),true)+'</div>')+
     card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
 }

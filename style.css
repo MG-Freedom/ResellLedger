@@ -174,6 +174,8 @@ body.image-preview:has(.image-nav) {
 .purchase-record-text { max-width:168px; }
 .purchase-product-name { max-width:212px; }
 .purchase-delete { display:inline; }
+.purchase-copy-sn { padding:1px 4px; background:transparent; color:#215f47; font-size:12px; font-weight:400; }
+.clipboard-field { position:fixed; top:0; left:0; opacity:0; pointer-events:none; }
 .purchase-sale-price { padding:2px 4px; background:transparent; color:inherit; font:inherit; }
 .purchase-sale-price[hidden] { display:none; }
 .purchase-sale-price + input { width:76px; }
