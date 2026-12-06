@@ -189,7 +189,7 @@ export function purchases(filter='all') {
     const productName=h(record.sku+' · '+record.name);
     return row([
       record.purchase,h(record.day),h(record.source),
-      `<span class="purchase-record-text purchase-product-name" title="${productName}">${productName}</span>`,record.id,record.qty,
+      `<span class="purchase-record-text purchase-product-name" data-purchase-sku="${h(record.sku)}" title="${productName}">${productName}</span>`,record.id,record.qty,
       yuan(record.price),`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,yuan(record.freight),purchaseNote(record),
       record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
@@ -201,6 +201,7 @@ export function purchases(filter='all') {
     ],{className:purchaseRowClass(record),category,hidden});
   });
   const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}
+    ${field('内部编号','purchase_sku','search','','placeholder="如：Xbox-9D"')}
     <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output>
     <output class="inventory-total">预估总利润 <strong data-purchase-profit-total class="${visibleProfit>0?'order-profit-gain':visibleProfit<0?'order-profit-loss':''}">¥${yuan(visibleProfit)}</strong></output>
     ${field('快递成本（元/单）','projected_shipping','number','15.00','min="0" step="0.01" required')}</div>`;

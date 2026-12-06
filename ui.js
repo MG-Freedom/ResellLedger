@@ -204,6 +204,7 @@ purchaseRecords?.addEventListener('submit',event=>{
 });
 if(purchaseRecords) {
   const filter=purchaseRecords.querySelector('select[name="filter"]');
+  const skuFilter=purchaseRecords.querySelector('[name="purchase_sku"]');
   const rows=[...purchaseRecords.querySelectorAll('[data-purchase-category]')];
   const empty=purchaseRecords.querySelector('[data-purchase-empty]');
   const count=purchaseRecords.querySelector('[data-purchase-count]');
@@ -216,11 +217,13 @@ if(purchaseRecords) {
     const minHeight=Math.ceil(window.innerHeight-bounds.top-spaceBelow);
     purchaseRecords.style.minHeight=Math.max(0,minHeight)+'px';
     let visible=0;
+    const sku=skuFilter.value.trim().toLowerCase();
     let profit=0;
     const shippingDifference=projectedShipping.validity.valid
       ?Math.round(projectedShipping.valueAsNumber*100)-Math.round(Number(projectedShipping.defaultValue)*100):0;
     for(const row of rows) {
-      row.hidden=filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value;
+      row.hidden=(filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value)||
+        !row.querySelector('[data-purchase-sku]').dataset.purchaseSku.toLowerCase().includes(sku);
       const cell=row.querySelector('[data-purchase-profit]');
       const estimate=cell.dataset.purchaseProfit===''?null:
         Number(cell.dataset.purchaseProfit)-shippingDifference*Number(cell.dataset.quantity);
@@ -239,6 +242,7 @@ if(purchaseRecords) {
     if(empty) empty.hidden=visible>0;
   }
   filter.addEventListener('change',filterPurchaseRecords);
+  skuFilter.addEventListener('input',filterPurchaseRecords);
   projectedShipping.addEventListener('input',filterPurchaseRecords);
   purchaseRecords.addEventListener('purchase-price-updated',filterPurchaseRecords);
   window.addEventListener('pageshow',filterPurchaseRecords);
