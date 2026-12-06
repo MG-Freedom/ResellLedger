@@ -141,6 +141,7 @@ createServer(async (request,response)=>{
       ledger.check(request.headers['sec-fetch-site']!=='cross-site','请求来源无效');
     }
     const editPath=path.match(/^\/inventory\/(\d+)\/edit$/);
+    const productDeletePath=path.match(/^\/inventory\/(\d+)\/delete$/);
     const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
     const purchaseDeletePath=path.match(/^\/purchases\/(\d+)\/delete$/);
     const purchaseOrigin=url.searchParams.get('from')??'';
@@ -190,6 +191,10 @@ createServer(async (request,response)=>{
     if(request.method==='POST') {
       const purchaseForm=path==='/purchases'||purchaseEditPath;
       const form=await formData(request,purchaseForm?(maxPurchasePhotos+1)*maxImageSize+MiB:undefined);
+      if(productDeletePath) {
+        ledger.transaction(()=>ledger.deleteProduct(Number(productDeletePath[1])));
+        return redirect(response,'/inventory');
+      }
       if(purchaseDeletePath) {
         ledger.transaction(()=>ledger.deletePurchase(Number(purchaseDeletePath[1])));
         return redirect(response,'/purchases#purchase-records');

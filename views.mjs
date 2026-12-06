@@ -74,7 +74,8 @@ export function inventory() {
     }
   }
   const items=all(`SELECT p.*,COALESCE(SUM(b.available),0) AS available,COALESCE(SUM(b.held),0) AS held,COALESCE(SUM(b.inspection),0) AS inspection
-  FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id ORDER BY p.id DESC`);
+  ,COUNT(b.id) AS batch_count FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id`)
+    .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
   const stockUnits=p=>p.available+p.held+p.inspection;
   const total=items.reduce((sum,p)=>sum+stockUnits(p),0);
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
@@ -86,7 +87,8 @@ export function inventory() {
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),
     records.map(record=>record.link).join('<br>')||'—',records.map(record=>record.warranty).join('<br>')||'—',
     h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.location),
-    `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
+    `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`+
+    (p.batch_count?'':` <form class="purchase-delete" method="post" action="/inventory/${p.id}/delete" data-confirm-product-delete="${h(p.name)}"><button type="submit">删除</button></form>`)
     ],{stockUnits:stockUnits(p)});
   })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }

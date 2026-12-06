@@ -83,6 +83,13 @@ export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE pur
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
 export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货']]);
+export function deleteProduct(id) {
+  const product=one('SELECT name FROM products WHERE id=?',id);
+  check(product,'商品不存在');
+  check(!one('SELECT 1 FROM lots WHERE product=? LIMIT 1',id),'已有进货记录的商品不能删除');
+  run('DELETE FROM products WHERE id=?',id);
+  audit('商品',id,'删除商品 '+product.name);
+}
 export function deletePurchase(id) {
   check(purchaseRecord(id),'进货单不存在');
   check(!purchaseLots(id).some(batch=>batch.linked),'已关联订单的进货单不能删除');
