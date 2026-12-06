@@ -211,6 +211,7 @@ if(purchaseRecords) {
   const empty=purchaseRecords.querySelector('[data-purchase-empty]');
   const count=purchaseRecords.querySelector('[data-purchase-count]');
   const profitTotal=purchaseRecords.querySelector('[data-purchase-profit-total]');
+  const marginTotal=purchaseRecords.querySelector('[data-purchase-margin-total]');
   const projectedShipping=purchaseRecords.querySelector('[name="projected_shipping"]');
   function filterPurchaseRecords() {
     const bounds=purchaseRecords.getBoundingClientRect();
@@ -221,6 +222,7 @@ if(purchaseRecords) {
     let visible=0;
     const sku=skuFilter.value.trim().toLowerCase();
     let profit=0;
+    let salesTotal=0;
     const shippingDifference=projectedShipping.validity.valid
       ?Math.round(projectedShipping.valueAsNumber*100)-Math.round(Number(projectedShipping.defaultValue)*100):0;
     for(const row of rows) {
@@ -232,13 +234,19 @@ if(purchaseRecords) {
       cell.textContent=estimate===null?'—':(estimate>0?'+':'')+(estimate/100).toFixed(2);
       cell.classList.toggle('order-profit-gain',estimate>0);
       cell.classList.toggle('order-profit-loss',estimate<0);
+      const salePrice=row.querySelector('.purchase-sale-price:not([data-unit-price])').dataset.price;
+      const sales=Math.round(Number(salePrice)*100)*Number(cell.dataset.quantity);
+      row.querySelector('[data-purchase-margin]').textContent=estimate!==null&&sales>0
+        ?(estimate*100/sales).toFixed(1)+'%':'—';
       if(!row.hidden) {
         visible++;
         profit+=estimate??0;
+        salesTotal+=sales;
       }
     }
     count.textContent=visible;
     profitTotal.textContent='¥'+(profit/100).toFixed(2);
+    marginTotal.textContent=salesTotal>0?(profit*100/salesTotal).toFixed(1)+'%':'—';
     profitTotal.classList.toggle('order-profit-gain',profit>0);
     profitTotal.classList.toggle('order-profit-loss',profit<0);
     if(empty) empty.hidden=visible>0;

@@ -178,6 +178,7 @@ export function purchases(filter='all') {
     ORDER BY b.id DESC`);
   let visibleCount=0;
   let visibleProfit=0;
+  let visibleSales=0;
   const rows=records.map(record=>{
     const category=['pending','returned'].includes(record.return_status)?'returns':
       record.return_status==='none'&&record.functional_issue?.trim()?'issues':'normal';
@@ -186,6 +187,7 @@ export function purchases(filter='all') {
     if(!hidden) {
       visibleCount++;
       visibleProfit+=profit??0;
+      visibleSales+=(record.sale_price??0)*record.qty;
     }
     const productName=h(record.sku+' · '+record.name);
     return row([
@@ -193,7 +195,8 @@ export function purchases(filter='all') {
       `<span class="purchase-record-text purchase-product-name" data-purchase-sku="${h(record.sku)}" title="${productName}">${productName}</span>`,record.id,record.qty,
       record.price_locked?`<span title="已关联普通销售，进货单价已锁定">${yuan(record.price)}</span>`:`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${yuan(record.price)}" data-unit-price title="双击填写进货单价">${yuan(record.price)}</button>`,
       `<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
-      `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,yuan(record.freight),purchaseNote(record),
+      `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,
+      `<span data-purchase-margin>${record.sale_price>0?(profit*100/(record.sale_price*record.qty)).toFixed(1)+'%':'—'}</span>`,purchaseNote(record),
       record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
       record.flaws?`<span class="purchase-record-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
       record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
@@ -206,8 +209,9 @@ export function purchases(filter='all') {
     ${field('内部编号','purchase_sku','search','','placeholder="输入完整内部编号"')}
     <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output>
     <output class="inventory-total">预估总利润 <strong data-purchase-profit-total class="${visibleProfit>0?'order-profit-gain':visibleProfit<0?'order-profit-loss':''}">¥${yuan(visibleProfit)}</strong></output>
+    <output class="inventory-total">总利润率 <strong data-purchase-margin-total>${visibleSales>0?(visibleProfit*100/visibleSales).toFixed(1)+'%':'—'}</strong></output>
     ${field('快递成本（元/单）','projected_shipping','number','15.00','min="0" step="0.01" required')}</div>`;
-  const headers=['进货单','日期','货源','商品','批次','数量','单价','出售价格','预估利润','总运费','SN 码','功能问题','瑕疵','保修情况','退货状态','操作'];
+  const headers=['进货单','日期','货源','商品','批次','数量','单价','出售价格','预估利润','利润率','SN 码','功能问题','瑕疵','保修情况','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
     repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+
