@@ -34,7 +34,7 @@ function productForm(action,p={},names=[]) {
   return form(action,field('商品名称','name','text',p.name,names.length?'required list="product-names"':'required')+suggestions+
     field('内部编号','sku','text',p.sku,'required')+
     field('型号','model','text',p.model)+field('成色','grade','text',p.grade)+
-    field('瑕疵描述','flaws','text',p.flaws)+field('存放位置','location','text',p.location)+
+    field('存放位置','location','text',p.location)+
     '<label>商品图片<input type="file" name="image" accept="image/png,image/jpeg,image/webp,image/gif"></label>'+
     imageOptions,'保存商品','enctype="multipart/form-data"');
 }
@@ -80,12 +80,12 @@ export function inventory() {
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
     '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
     `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div>`;
-  return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','可售','占用','待检查','瑕疵','位置','操作'],items.map(p=>{
+  return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','可售','占用','待检查','位置','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
     return row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),
     records.map(record=>record.link).join('<br>')||'—',records.map(record=>record.warranty).join('<br>')||'—',
-    h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.flaws),h(p.location),
+    h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`
     ],{stockUnits:stockUnits(p)});
   })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
@@ -138,7 +138,8 @@ function purchaseLine(products,b={}) {
   const readonly=b.linked?' readonly':'';
   return select('商品','product',b.linked?products.filter(([id])=>id===b.product):products,b.product)+
     field('数量','qty','number',b.qty??1,'min="1" required'+readonly)+
-    field('进货单价','price','number',yuan(b.price),'min="0" step="0.01"'+readonly);
+    field('进货单价','price','number',yuan(b.price),'min="0" step="0.01"'+readonly)+
+    field('瑕疵描述','batch_flaws','text',b.flaws);
 }
 export function editPurchase(purchase,batches,returnPath='/purchases') {
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
@@ -167,6 +168,7 @@ export function purchases(filter='all') {
   if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
+    EXISTS(SELECT 1 FROM lots linked JOIN lines l ON l.lot=linked.id WHERE linked.purchase=i.id) AS linked,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
     ORDER BY b.id DESC`);
@@ -182,14 +184,16 @@ export function purchases(filter='all') {
       `<span class="purchase-record-text purchase-product-name" title="${productName}">${productName}</span>`,record.id,record.qty,
       yuan(record.price),yuan(record.freight),purchaseNote(record),
       record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
+      record.flaws?`<span class="purchase-record-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
       record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
       h(purchaseReturnStatuses.get(record.return_status)),
-      `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`
+      `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`+
+      (record.linked?'':` <form class="purchase-delete" method="post" action="/purchases/${record.purchase}/delete" data-confirm-purchase-delete="${record.purchase}"><button type="submit">删除</button></form>`)
     ],{className:purchaseRowClass(record),category,hidden});
   });
   const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}
     <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output></div>`;
-  const headers=['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','保修情况','退货状态','操作'];
+  const headers=['进货单','日期','货源','商品','批次','数量','单价','总运费','SN 码','功能问题','瑕疵','保修情况','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
     repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+

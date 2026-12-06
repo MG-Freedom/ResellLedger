@@ -142,6 +142,12 @@ window.addEventListener('pageshow',()=>{
   requestAnimationFrame(()=>window.scrollTo({top:position.top,left:position.left,behavior:'instant'}));
 });
 const purchaseRecords=document.querySelector('#purchase-records');
+purchaseRecords?.addEventListener('submit',event=>{
+  const id=event.target.dataset.confirmPurchaseDelete;
+  if(id&&!window.confirm(`确定删除进货单 #${id}？此操作会删除该单的所有批次并撤销入库，无法撤销。`)) {
+    event.preventDefault();
+  }
+});
 if(purchaseRecords) {
   const filter=purchaseRecords.querySelector('select[name="filter"]');
   const rows=[...purchaseRecords.querySelectorAll('[data-purchase-category]')];

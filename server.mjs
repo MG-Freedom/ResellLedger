@@ -63,7 +63,7 @@ async function saveProduct(form,id) {
         const product=ledger.one('SELECT image FROM products WHERE id=?',id);
         ledger.check(product,'商品不存在');
         const nextImage=image??(form.has('remove_image')?null:product.image);
-        ledger.run('UPDATE products SET sku=?,name=?,model=?,grade=?,flaws=?,location=?,image=? WHERE id=?',...fields,nextImage,id);
+        ledger.run('UPDATE products SET sku=?,name=?,model=?,grade=?,flaws=COALESCE(?,flaws),location=?,image=? WHERE id=?',...fields,nextImage,id);
         return product.image!==nextImage?product.image:null;
       });
     }
@@ -142,6 +142,7 @@ createServer(async (request,response)=>{
     }
     const editPath=path.match(/^\/inventory\/(\d+)\/edit$/);
     const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
+    const purchaseDeletePath=path.match(/^\/purchases\/(\d+)\/delete$/);
     const purchaseOrigin=url.searchParams.get('from')??'';
     const purchaseReturn=purchaseEditPath&&/^\/(?:inventory(?:\/\d+\/edit)?|orders)$/.test(purchaseOrigin)
       ?purchaseOrigin:'/purchases';
@@ -189,6 +190,10 @@ createServer(async (request,response)=>{
     if(request.method==='POST') {
       const purchaseForm=path==='/purchases'||purchaseEditPath;
       const form=await formData(request,purchaseForm?(maxPurchasePhotos+1)*maxImageSize+MiB:undefined);
+      if(purchaseDeletePath) {
+        ledger.transaction(()=>ledger.deletePurchase(Number(purchaseDeletePath[1])));
+        return redirect(response,'/purchases#purchase-records');
+      }
       if(path==='/inventory'||editPath) {
         await saveProduct(form,editPath?Number(editPath[1]):undefined);
         return redirect(response,'/inventory');

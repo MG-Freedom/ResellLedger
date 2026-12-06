@@ -83,6 +83,17 @@ export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE pur
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
 export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货']]);
+export function deletePurchase(id) {
+  check(purchaseRecord(id),'进货单不存在');
+  check(!purchaseLots(id).some(batch=>batch.linked),'已关联订单的进货单不能删除');
+  run('DELETE FROM stock_movements WHERE lot IN (SELECT id FROM lots WHERE purchase=?)',id);
+  run('DELETE FROM lots WHERE purchase=?',id);
+  run('DELETE FROM purchase_photos WHERE purchase_id=?',id);
+  run('DELETE FROM purchase_images WHERE purchase_id=?',id);
+  run('DELETE FROM purchase_reports WHERE purchase_id=?',id);
+  run('DELETE FROM purchases WHERE id=?',id);
+  audit('进货单',id,'删除进货单并撤销入库');
+}
 const purchaseSerialKey=note=>(note??'').trim().replace(/^SN\s*(?:码)?\s*[:：]\s*/i,'').toUpperCase();
 
 export function purchase(form,editId) {
@@ -93,6 +104,7 @@ export function purchase(form,editId) {
   check(ids.length>0 && ids.length<=100,'请填写进货明细');
   const quantities = form.getAll('qty').map(value=>integer(value,1));
   const prices = form.getAll('price').map(money);
+  const batchFlaws=form.getAll('batch_flaws');
   const freight = money(form.get('freight'));
   const extra = form.has('extra')?money(form.get('extra')):existing?.extra??0;
   const overrides = form.has('allocation')?form.getAll('allocation'):ids.map((_,i)=>{
@@ -115,6 +127,7 @@ export function purchase(form,editId) {
   const returnStatus=form.get('return_status')??existing?.return_status??'none';
   check(purchaseReturnStatuses.has(returnStatus),'请选择有效的进货退货状态');
   check(quantities.length===ids.length && prices.length===ids.length && overrides.length===ids.length,'进货明细不完整');
+  check(!batchFlaws.length||batchFlaws.length===ids.length,'瑕疵描述与进货明细不匹配');
   if(existing) {
     check(ids.length===batches.length,'请按原批次修改进货明细');
     check(!batches.some(b=>b.linked)||day===existing.day,'关联订单后不能修改进货日期');
@@ -142,13 +155,13 @@ export function purchase(form,editId) {
     const price=prices[i];
     const batch=batches[i];
     if(!batch) {
-      const lot=Number(run('INSERT INTO lots(purchase,product,qty,price,allocation,available) VALUES (?,?,?,?,?,?)',id,productId,qty,price,allocation,0).lastInsertRowid);
+      const lot=Number(run('INSERT INTO lots(purchase,product,qty,price,allocation,available,flaws) VALUES (?,?,?,?,?,?,?)',id,productId,qty,price,allocation,0,batchFlaws[i]?.trim()??'').lastInsertRowid);
       stock(lot,qty,0,0,'进货单 #'+id,day);
       return;
     }
     if(batch.product===productId && batch.qty===qty && batch.price===price && batch.allocation===allocation && existing.day===day) return;
     check(!batch.linked,'已关联订单的批次不能修改商品、数量、单价或分摊');
-    run('UPDATE lots SET product=?,qty=?,price=?,allocation=? WHERE id=?',productId,qty,price,allocation,batch.id);
+    run('UPDATE lots SET product=?,qty=?,price=?,allocation=?,flaws=? WHERE id=?',productId,qty,price,allocation,batchFlaws[i]?.trim()??batch.flaws,batch.id);
     stock(batch.id,qty-batch.qty,0,0,'修改进货单 #'+id,day);
     run('DELETE FROM stock_movements WHERE lot=?',batch.id);
     run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',batch.id,day,qty);
@@ -450,6 +463,10 @@ transaction(()=>{
   if(!one('SELECT name FROM migrations WHERE name=?',feeMigration)) {
     run(`UPDATE orders SET fee=${platformFeeSql} WHERE completed IS NOT NULL`);
     run('INSERT INTO migrations(name) VALUES (?)',feeMigration);
+  }
+  if(!all('PRAGMA table_info(lots)').some(column=>column.name==='flaws')) {
+    db.exec("ALTER TABLE lots ADD COLUMN flaws TEXT NOT NULL DEFAULT ''");
+    run("UPDATE lots SET flaws=COALESCE((SELECT flaws FROM products WHERE id=lots.product),'')");
   }
   const migration='test-orders-keep-inventory';
   run("UPDATE purchases SET source='拍拍二手' WHERE TRIM(source)='拍拍二手自营'");
