@@ -52,6 +52,7 @@ export function editProduct(product) {
   return layout('编辑商品',card(h(product.name),productForm('/inventory/'+product.id+'/edit',product)+
     '<p class="form-back"><a href="/inventory">取消并返回商品库存</a></p>')+card('进货批次',records));
 }
+const copySerialButton=serial=>` <button type="button" class="purchase-copy-sn" data-copy-sn="${h(serial)}" aria-label="复制 SN 码">复制</button>`;
 function purchaseSerial(note) {
   const text=note?.trim()??'';
   return text.match(/^SN\s*(?:码)?\s*[:：]\s*([A-Z0-9-]+)$/i)?.[1]
@@ -69,7 +70,7 @@ export function inventory() {
     const key=serial??record.purchase;
     if(issue||!productSerials.has(key)) {
       const highlight=issue?` class="inventory-serial ${purchaseRowClass(record)}" title="${h(issue)}"`:'';
-      const link=serial?`<a href="/purchases/${record.purchase}/edit?from=/inventory"${highlight}>${h(serial)}</a>`:'—';
+      const link=serial?`<a href="/purchases/${record.purchase}/edit?from=/inventory"${highlight}>${h(serial)}</a>`+copySerialButton(serial):'—';
       productSerials.set(key,{link,warranty:h(record.warranty)||'—'});
     }
   }
@@ -93,19 +94,20 @@ export function inventory() {
   })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }
 export function soldProducts() {
-  const items=all(`SELECT o.id,o.number,o.completed,o.status,o.sn_note,o.amount,l.lot,l.qty,
+  const items=all(`SELECT o.id,o.number,o.completed,o.shipped,o.status,o.sn_note,o.amount,l.lot,l.qty,
     COALESCE(p.name,d.product_name) AS name,p.sku,i.note AS purchase_note
     FROM orders o JOIN lines l ON l.order_id=o.id
     LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
     LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN direct_shipments d ON d.order_id=o.id
-    WHERE o.type='sale' AND o.completed IS NOT NULL
-    ORDER BY o.completed DESC,o.id DESC,l.id`);
-  return layout('已出售商品',card('成交商品',
+    WHERE o.type='sale' AND (o.status='shipped' OR o.completed IS NOT NULL)
+    ORDER BY COALESCE(o.completed,o.shipped) DESC,o.id DESC,l.id`);
+  return layout('已出售商品',card('已发货及成交商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
-    table(['商品','内部编号','批次','SN 码','成交数量','成交日期','订单','状态','成交金额'],items.map(item=>row([
+    table(['商品','内部编号','批次','SN 码','数量','发货日期','成交日期','订单','状态','订单金额'],items.map(item=>row([
       `<span class="sold-product-name" title="${h(item.name)}">${h(item.name)}</span>`,h(item.sku||'—'),item.lot??'—',
       h(purchaseSerial(item.purchase_note)||item.sn_note||'—'),
-      item.qty,h(item.completed),link(item.id,item.number),h(status[item.status]),'¥'+yuan(item.amount)
+      item.qty,h(item.shipped||'—'),h(item.completed||'—'),link(item.id,item.number),
+      orderBadge(item.status,status[item.status]),'¥'+yuan(item.amount)
     ])))));
 }
 export function imagePreview(filename,gallery=[]) {
@@ -197,7 +199,7 @@ export function purchases(filter='all') {
       `<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,
       `<span data-purchase-margin>${record.sale_price>0?(profit*100/(record.sale_price*record.qty)).toFixed(1)+'%':'—'}</span>`,
-      purchaseNote(record)+(record.note?.trim()?` <button type="button" class="purchase-copy-sn" data-copy-sn="${h(purchaseSerial(record.note)??record.note.trim())}" aria-label="复制 SN 码">复制</button>`:''),
+      purchaseNote(record)+(record.note?.trim()?copySerialButton(purchaseSerial(record.note)??record.note.trim()):''),
       record.functional_issue?`<span class="purchase-record-text purchase-issue-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
       record.flaws?`<span class="purchase-record-text purchase-issue-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
       record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
@@ -344,7 +346,14 @@ export function afterSalesPage() {
   return layout('售后管理',card('售后进度',table(['订单','商品','日期','退款','退货数量','进度','结果'],all(`SELECT r.*,o.number,o.id AS oid,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line JOIN orders o ON o.id=l.order_id LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY r.id DESC`).map(r=>row([link(r.oid,r.number),h(r.name),h(r.day),yuan(r.refund),r.qty,({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.result)])))));
 }
 export const metrics=(entries,key)=>entries.reduce((sum,e)=>sum+(e[key]??0),0);
-const tile=(name,value)=>`<div class="tile"><span>${name}</span><strong>${value}</strong></div>`;
+const tile=(name,value,breakdown)=>breakdown
+  ?`<div class="tile shipping-tile" tabindex="0" aria-describedby="${breakdown.id}">
+    <span>${name}</span><strong>${value}</strong>
+    <div class="shipping-breakdown" id="${breakdown.id}" role="tooltip">
+      <div>普通销售 <b>${breakdown.sale}</b></div>
+      <div>刷单 <b>${breakdown.test}</b></div>
+    </div></div>`
+  :`<div class="tile"><span>${name}</span><strong>${value}</strong></div>`;
 export function home() {
   const month=today().slice(0,7);
   const range=reportRange(new URLSearchParams());
@@ -373,19 +382,27 @@ export function reports(range,type) {
   const {period,start,end}=range;
   const entries=report(range,type);
   const cols=columns(type);
-  const amounts=cols.map(([key,label])=>tile(label,key==='qty'?metrics(entries,key):'¥'+yuan(metrics(entries,key))));
+  const testEntries=type==='test'?entries:entries.filter(entry=>
+    entry.label==='刷单快递成本'||entry.label==='刷单成交');
+  const breakdown=(key,total,test,format)=>type==='all'
+    ?{id:'report-breakdown-'+key,sale:format(total-test),test:format(test)}:undefined;
+  const currency=value=>'¥'+yuan(value);
+  const amounts=cols.map(([key,label])=>{
+    const total=metrics(entries,key);
+    return tile(label,key==='qty'?total:currency(total),
+      ['sales','shipping','fee'].includes(key)?breakdown(key,total,metrics(testEntries,key),currency):undefined);
+  });
   if(type==='test') {
     amounts.unshift(tile('刷单订单数',entries.filter(entry=>entry.label==='刷单').length));
   } else {
     const count=entries.filter(e=>e.label==='成交'||e.label==='刷单成交').length;
-    amounts.splice(1,0,tile('交易成功笔数',count+' 笔'));
+    const testCount=testEntries.filter(e=>e.label==='刷单成交').length;
+    amounts.splice(1,0,tile('交易成功笔数',count+' 笔',breakdown('count',count,testCount,n=>n+' 笔')));
     const sales=metrics(entries,'sales');
     const net=metrics(entries.filter(e=>e.label==='成交'),'sales')-metrics(entries,'refund');
     amounts.push(tile('利润率',net?(metrics(entries,'profit')/net*100).toFixed(1)+'%':'—'),tile('客单价',count?'¥'+yuan(sales/count):'—'),tile(end?'期末库存成本':'当前库存成本','¥'+yuan(end?inventoryAt(end):inventoryValue())));
   }
   if(type==='all'||type==='test') {
-    const testEntries=type==='test'?entries:entries.filter(entry=>
-      entry.label==='刷单快递成本'||entry.label==='刷单成交');
     amounts.push(tile('刷单总成本','¥'+yuan(metrics(testEntries,'shipping')+metrics(testEntries,'fee'))));
   }
   const query=new URLSearchParams({period,type});

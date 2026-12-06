@@ -145,7 +145,7 @@ window.addEventListener('pageshow',()=>{
   requestAnimationFrame(()=>window.scrollTo({top:position.top,left:position.left,behavior:'instant'}));
 });
 const purchaseRecords=document.querySelector('#purchase-records');
-purchaseRecords?.addEventListener('click',async event=>{
+document.addEventListener('click',async event=>{
   const button=event.target.closest('[data-copy-sn]');
   if(!button) return;
   const sn=button.dataset.copySn;
