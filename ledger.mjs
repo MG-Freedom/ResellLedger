@@ -166,9 +166,13 @@ export function purchase(form,editId) {
       stock(lot,qty,0,0,'进货单 #'+id,day);
       return;
     }
-    if(batch.product===productId && batch.qty===qty && batch.price===price && batch.allocation===allocation && existing.day===day) return;
+    const flaws=batchFlaws[i]?.trim()??batch.flaws;
+    if(batch.product===productId && batch.qty===qty && batch.price===price && batch.allocation===allocation && existing.day===day) {
+      if(flaws!==batch.flaws) run('UPDATE lots SET flaws=? WHERE id=?',flaws,batch.id);
+      return;
+    }
     check(!batch.linked,'已关联订单的批次不能修改商品、数量、单价或分摊');
-    run('UPDATE lots SET product=?,qty=?,price=?,allocation=?,flaws=? WHERE id=?',productId,qty,price,allocation,batchFlaws[i]?.trim()??batch.flaws,batch.id);
+    run('UPDATE lots SET product=?,qty=?,price=?,allocation=?,flaws=? WHERE id=?',productId,qty,price,allocation,flaws,batch.id);
     stock(batch.id,qty-batch.qty,0,0,'修改进货单 #'+id,day);
     run('DELETE FROM stock_movements WHERE lot=?',batch.id);
     run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',batch.id,day,qty);

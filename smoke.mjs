@@ -67,6 +67,9 @@ try {
   assert.doesNotMatch(await get('/orders'),/FAIL-1/);
   const commercial=await get(exportSale);
   assert.match(await get('/purchases/1/edit'),/已关联订单/);
+  await post('/purchases/1/edit',{...correctedPurchase,batch_flaws:'盒子破损'});
+  assert.match(await get('/purchases/1/edit'),/name="batch_flaws" value="盒子破损"/);
+  assert.match(await get('/purchases'),/盒子破损/);
   await post('/purchases/1/edit',{...correctedPurchase,source:'不应写入',qty:'4'},400);
   assert.doesNotMatch(await get('/purchases'),/不应写入/);
   const reportForm=new FormData();
