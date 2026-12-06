@@ -198,8 +198,8 @@ export function purchases(filter='all') {
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,
       `<span data-purchase-margin>${record.sale_price>0?(profit*100/(record.sale_price*record.qty)).toFixed(1)+'%':'—'}</span>`,
       purchaseNote(record)+(record.note?.trim()?` <button type="button" class="purchase-copy-sn" data-copy-sn="${h(purchaseSerial(record.note)??record.note.trim())}" aria-label="复制 SN 码">复制</button>`:''),
-      record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
-      record.flaws?`<span class="purchase-record-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
+      record.functional_issue?`<span class="purchase-record-text purchase-issue-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
+      record.flaws?`<span class="purchase-record-text purchase-issue-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
       record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
       h(purchaseReturnStatuses.get(record.return_status)),
       `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`+

@@ -172,6 +172,7 @@ body.image-preview:has(.image-nav) {
   text-overflow:ellipsis;
 }
 .purchase-record-text { max-width:168px; }
+.purchase-issue-text { max-width:124px; }
 .purchase-product-name { max-width:212px; }
 .purchase-delete { display:inline; }
 .purchase-copy-sn { padding:1px 4px; background:transparent; color:#215f47; font-size:12px; font-weight:400; }
