@@ -171,6 +171,7 @@ export function purchases(filter='all') {
   if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
+    EXISTS(SELECT 1 FROM lines WHERE lot=b.id) AS batch_linked,
     EXISTS(SELECT 1 FROM lots linked JOIN lines l ON l.lot=linked.id WHERE linked.purchase=i.id) AS linked,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
@@ -190,7 +191,8 @@ export function purchases(filter='all') {
     return row([
       record.purchase,h(record.day),h(record.source),
       `<span class="purchase-record-text purchase-product-name" data-purchase-sku="${h(record.sku)}" title="${productName}">${productName}</span>`,record.id,record.qty,
-      yuan(record.price),`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
+      record.batch_linked?yuan(record.price):`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${yuan(record.price)}" data-unit-price title="双击填写进货单价">${yuan(record.price)}</button>`,
+      `<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,yuan(record.freight),purchaseNote(record),
       record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
       record.flaws?`<span class="purchase-record-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',

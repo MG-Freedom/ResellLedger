@@ -145,11 +145,13 @@ const purchaseRecords=document.querySelector('#purchase-records');
 function editPurchaseSalePrice(button) {
   if(button.hidden) return;
   const input=document.createElement('input');
+  const unitPrice=button.hasAttribute('data-unit-price');
   input.type='number';
   input.min='0';
   input.step='0.01';
   input.value=button.dataset.price;
-  input.setAttribute('aria-label','出售价格');
+  input.required=unitPrice;
+  input.setAttribute('aria-label',unitPrice?'进货单价':'出售价格');
   button.hidden=true;
   button.after(input);
   input.select();
@@ -164,7 +166,7 @@ function editPurchaseSalePrice(button) {
     event.preventDefault();
     input.disabled=true;
     try {
-      const response=await fetch('/purchases/batch/'+button.dataset.batch+'/sale-price',{
+      const response=await fetch('/purchases/batch/'+button.dataset.batch+(unitPrice?'/unit-price':'/sale-price'),{
         method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({sale_price:input.value})
       });
       const result=await response.json();
