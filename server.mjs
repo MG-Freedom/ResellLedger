@@ -200,7 +200,9 @@ createServer(async (request,response)=>{
         ledger.check(value!==undefined&&(!unitPrice||value!==''),'请填写价格');
         const price=value===''?null:ledger.money(value);
         const batch=ledger.transaction(()=>{
-          if(unitPrice) ledger.check(!ledger.one('SELECT 1 FROM lines WHERE lot=? LIMIT 1',id),'已关联订单的批次不能修改进货单价');
+          if(unitPrice) ledger.check(!ledger.one(
+            "SELECT 1 FROM lines l JOIN orders o ON o.id=l.order_id WHERE l.lot=? AND o.type<>'test' LIMIT 1",id
+          ),'已关联普通销售的批次不能修改进货单价');
           const updated=ledger.one(`UPDATE lots SET ${column}=? WHERE id=? RETURNING sale_price,price,qty,allocation`,price,id);
           ledger.check(updated,'批次不存在');
           ledger.audit('批次',id,(unitPrice?'修改进货单价 ':'修改出售价格 ')+(price===null?'清空':(price/100).toFixed(2)));

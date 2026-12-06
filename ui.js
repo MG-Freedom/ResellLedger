@@ -225,7 +225,7 @@ if(purchaseRecords) {
       ?Math.round(projectedShipping.valueAsNumber*100)-Math.round(Number(projectedShipping.defaultValue)*100):0;
     for(const row of rows) {
       row.hidden=(filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value)||
-        !row.querySelector('[data-purchase-sku]').dataset.purchaseSku.toLowerCase().includes(sku);
+        (sku!==''&&row.querySelector('[data-purchase-sku]').dataset.purchaseSku.trim().toLowerCase()!==sku);
       const cell=row.querySelector('[data-purchase-profit]');
       const estimate=cell.dataset.purchaseProfit===''?null:
         Number(cell.dataset.purchaseProfit)-shippingDifference*Number(cell.dataset.quantity);

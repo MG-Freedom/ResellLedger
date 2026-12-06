@@ -171,7 +171,7 @@ export function purchases(filter='all') {
   if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
-    EXISTS(SELECT 1 FROM lines WHERE lot=b.id) AS batch_linked,
+    EXISTS(SELECT 1 FROM lines l JOIN orders o ON o.id=l.order_id WHERE l.lot=b.id AND o.type<>'test') AS price_locked,
     EXISTS(SELECT 1 FROM lots linked JOIN lines l ON l.lot=linked.id WHERE linked.purchase=i.id) AS linked,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
     FROM lots b JOIN purchases i ON i.id=b.purchase JOIN products p ON p.id=b.product
@@ -191,7 +191,7 @@ export function purchases(filter='all') {
     return row([
       record.purchase,h(record.day),h(record.source),
       `<span class="purchase-record-text purchase-product-name" data-purchase-sku="${h(record.sku)}" title="${productName}">${productName}</span>`,record.id,record.qty,
-      record.batch_linked?yuan(record.price):`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${yuan(record.price)}" data-unit-price title="双击填写进货单价">${yuan(record.price)}</button>`,
+      record.price_locked?`<span title="已关联普通销售，进货单价已锁定">${yuan(record.price)}</span>`:`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${yuan(record.price)}" data-unit-price title="双击填写进货单价">${yuan(record.price)}</button>`,
       `<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,yuan(record.freight),purchaseNote(record),
       record.functional_issue?`<span class="purchase-record-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
@@ -203,7 +203,7 @@ export function purchases(filter='all') {
     ],{className:purchaseRowClass(record),category,hidden});
   });
   const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}
-    ${field('内部编号','purchase_sku','search','','placeholder="如：Xbox-9D"')}
+    ${field('内部编号','purchase_sku','search','','placeholder="输入完整内部编号"')}
     <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output>
     <output class="inventory-total">预估总利润 <strong data-purchase-profit-total class="${visibleProfit>0?'order-profit-gain':visibleProfit<0?'order-profit-loss':''}">¥${yuan(visibleProfit)}</strong></output>
     ${field('快递成本（元/单）','projected_shipping','number','15.00','min="0" step="0.01" required')}</div>`;
