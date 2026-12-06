@@ -128,7 +128,8 @@ createServer(async (request,response)=>{
   response.setHeader('Content-Security-Policy',"default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
   const url=new URL(request.url,'http://localhost');
   const path=url.pathname;
-  const purchasePost=request.method==='POST'&&(path==='/purchases'||/^\/purchases\/\d+\/edit$/.test(path));
+  const salePricePath=path.match(/^\/purchases\/batch\/(\d+)\/sale-price$/);
+  const purchasePost=request.method==='POST'&&(path==='/purchases'||/^\/purchases\/\d+\/edit$/.test(path)||salePricePath);
   const purchaseJson=purchasePost&&request.headers.accept==='application/json';
   if(request.method==='GET' && files.has(path)) {
     const [type,body]=files.get(path);
@@ -191,6 +192,19 @@ createServer(async (request,response)=>{
     if(request.method==='POST') {
       const purchaseForm=path==='/purchases'||purchaseEditPath;
       const form=await formData(request,purchaseForm?(maxPurchasePhotos+1)*maxImageSize+MiB:undefined);
+      if(salePricePath) {
+        const id=Number(salePricePath[1]);
+        const value=form.get('sale_price')?.trim();
+        ledger.check(value!==undefined,'请填写出售价格');
+        const price=value===''?null:ledger.money(value);
+        const batch=ledger.transaction(()=>{
+          const updated=ledger.one('UPDATE lots SET sale_price=? WHERE id=? RETURNING sale_price,price,qty,allocation',price,id);
+          ledger.check(updated,'批次不存在');
+          ledger.audit('批次',id,'修改出售价格 '+(price===null?'清空':(price/100).toFixed(2)));
+          return updated;
+        });
+        return send(response,200,JSON.stringify({value:price===null?'':(price/100).toFixed(2),profit:ledger.projectedPurchaseProfit(batch)}),'application/json; charset=utf-8');
+      }
       if(productDeletePath) {
         ledger.transaction(()=>ledger.deleteProduct(Number(productDeletePath[1])));
         return redirect(response,'/inventory');

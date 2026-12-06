@@ -142,6 +142,56 @@ window.addEventListener('pageshow',()=>{
   requestAnimationFrame(()=>window.scrollTo({top:position.top,left:position.left,behavior:'instant'}));
 });
 const purchaseRecords=document.querySelector('#purchase-records');
+function editPurchaseSalePrice(button) {
+  if(button.hidden) return;
+  const input=document.createElement('input');
+  input.type='number';
+  input.min='0';
+  input.step='0.01';
+  input.value=button.dataset.price;
+  input.setAttribute('aria-label','出售价格');
+  button.hidden=true;
+  button.after(input);
+  input.select();
+  input.focus();
+  input.addEventListener('keydown',async event=>{
+    if(event.key==='Escape') {
+      input.remove();
+      button.hidden=false;
+      button.focus();
+    }
+    if(event.key!=='Enter'||!input.reportValidity()) return;
+    event.preventDefault();
+    input.disabled=true;
+    try {
+      const response=await fetch('/purchases/batch/'+button.dataset.batch+'/sale-price',{
+        method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({sale_price:input.value})
+      });
+      const result=await response.json();
+      if(!response.ok) throw new Error(result.message);
+      button.dataset.price=result.value;
+      button.textContent=result.value||'—';
+      const profit=button.closest('tr').querySelector('[data-purchase-profit]');
+      profit.dataset.purchaseProfit=result.profit??'';
+      purchaseRecords.dispatchEvent(new Event('purchase-price-updated'));
+      input.remove();
+      button.hidden=false;
+      button.focus();
+    } catch(error) {
+      window.alert(error.message);
+      input.disabled=false;
+      input.focus();
+    }
+  });
+}
+purchaseRecords?.addEventListener('dblclick',event=>{
+  const button=event.target.closest('.purchase-sale-price');
+  if(button) editPurchaseSalePrice(button);
+});
+purchaseRecords?.addEventListener('click',event=>{
+  const button=event.target.closest('.purchase-sale-price');
+  if(button&&event.detail===0) editPurchaseSalePrice(button);
+});
 document.addEventListener('submit',event=>{
   const name=event.target.dataset.confirmProductDelete;
   if(name&&!window.confirm(`确定删除商品「${name}」？此操作无法撤销。`)) event.preventDefault();
@@ -157,6 +207,8 @@ if(purchaseRecords) {
   const rows=[...purchaseRecords.querySelectorAll('[data-purchase-category]')];
   const empty=purchaseRecords.querySelector('[data-purchase-empty]');
   const count=purchaseRecords.querySelector('[data-purchase-count]');
+  const profitTotal=purchaseRecords.querySelector('[data-purchase-profit-total]');
+  const projectedShipping=purchaseRecords.querySelector('[name="projected_shipping"]');
   function filterPurchaseRecords() {
     const bounds=purchaseRecords.getBoundingClientRect();
     const spaceBelow=document.documentElement.scrollHeight-(window.scrollY+bounds.bottom);
@@ -164,14 +216,31 @@ if(purchaseRecords) {
     const minHeight=Math.ceil(window.innerHeight-bounds.top-spaceBelow);
     purchaseRecords.style.minHeight=Math.max(0,minHeight)+'px';
     let visible=0;
+    let profit=0;
+    const shippingDifference=projectedShipping.validity.valid
+      ?Math.round(projectedShipping.valueAsNumber*100)-Math.round(Number(projectedShipping.defaultValue)*100):0;
     for(const row of rows) {
       row.hidden=filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value;
-      if(!row.hidden) visible++;
+      const cell=row.querySelector('[data-purchase-profit]');
+      const estimate=cell.dataset.purchaseProfit===''?null:
+        Number(cell.dataset.purchaseProfit)-shippingDifference*Number(cell.dataset.quantity);
+      cell.textContent=estimate===null?'—':(estimate>0?'+':'')+(estimate/100).toFixed(2);
+      cell.classList.toggle('order-profit-gain',estimate>0);
+      cell.classList.toggle('order-profit-loss',estimate<0);
+      if(!row.hidden) {
+        visible++;
+        profit+=estimate??0;
+      }
     }
     count.textContent=visible;
+    profitTotal.textContent='¥'+(profit/100).toFixed(2);
+    profitTotal.classList.toggle('order-profit-gain',profit>0);
+    profitTotal.classList.toggle('order-profit-loss',profit<0);
     if(empty) empty.hidden=visible>0;
   }
   filter.addEventListener('change',filterPurchaseRecords);
+  projectedShipping.addEventListener('input',filterPurchaseRecords);
+  purchaseRecords.addEventListener('purchase-price-updated',filterPurchaseRecords);
   window.addEventListener('pageshow',filterPurchaseRecords);
 }
 for(const link of document.querySelectorAll('.purchase-photo-link')) {

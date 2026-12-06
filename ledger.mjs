@@ -112,6 +112,7 @@ export function purchase(form,editId) {
   const quantities = form.getAll('qty').map(value=>integer(value,1));
   const prices = form.getAll('price').map(money);
   const batchFlaws=form.getAll('batch_flaws');
+  const salePrices=form.getAll('sale_price');
   const freight = money(form.get('freight'));
   const extra = form.has('extra')?money(form.get('extra')):existing?.extra??0;
   const overrides = form.has('allocation')?form.getAll('allocation'):ids.map((_,i)=>{
@@ -135,6 +136,7 @@ export function purchase(form,editId) {
   check(purchaseReturnStatuses.has(returnStatus),'请选择有效的进货退货状态');
   check(quantities.length===ids.length && prices.length===ids.length && overrides.length===ids.length,'进货明细不完整');
   check(!batchFlaws.length||batchFlaws.length===ids.length,'瑕疵描述与进货明细不匹配');
+  check(!salePrices.length||salePrices.length===ids.length,'出售价格与进货明细不匹配');
   if(existing) {
     check(ids.length===batches.length,'请按原批次修改进货明细');
     check(!batches.some(b=>b.linked)||day===existing.day,'关联订单后不能修改进货日期');
@@ -161,18 +163,21 @@ export function purchase(form,editId) {
     const qty=quantities[i];
     const price=prices[i];
     const batch=batches[i];
+    const salePrice=salePrices.length?(salePrices[i].trim()?money(salePrices[i].trim()):null):batch?.sale_price??null;
     if(!batch) {
-      const lot=Number(run('INSERT INTO lots(purchase,product,qty,price,allocation,available,flaws) VALUES (?,?,?,?,?,?,?)',id,productId,qty,price,allocation,0,batchFlaws[i]?.trim()??'').lastInsertRowid);
+      const lot=Number(run('INSERT INTO lots(purchase,product,qty,price,allocation,available,flaws,sale_price) VALUES (?,?,?,?,?,?,?,?)',id,productId,qty,price,allocation,0,batchFlaws[i]?.trim()??'',salePrice).lastInsertRowid);
       stock(lot,qty,0,0,'进货单 #'+id,day);
       return;
     }
     const flaws=batchFlaws[i]?.trim()??batch.flaws;
     if(batch.product===productId && batch.qty===qty && batch.price===price && batch.allocation===allocation && existing.day===day) {
-      if(flaws!==batch.flaws) run('UPDATE lots SET flaws=? WHERE id=?',flaws,batch.id);
+      if(flaws!==batch.flaws||salePrice!==batch.sale_price) {
+        run('UPDATE lots SET flaws=?,sale_price=? WHERE id=?',flaws,salePrice,batch.id);
+      }
       return;
     }
     check(!batch.linked,'已关联订单的批次不能修改商品、数量、单价或分摊');
-    run('UPDATE lots SET product=?,qty=?,price=?,allocation=?,flaws=? WHERE id=?',productId,qty,price,allocation,flaws,batch.id);
+    run('UPDATE lots SET product=?,qty=?,price=?,allocation=?,flaws=?,sale_price=? WHERE id=?',productId,qty,price,allocation,flaws,salePrice,batch.id);
     stock(batch.id,qty-batch.qty,0,0,'修改进货单 #'+id,day);
     run('DELETE FROM stock_movements WHERE lot=?',batch.id);
     run('INSERT INTO stock_movements(lot,day,quantity) VALUES (?,?,?)',batch.id,day,qty);
@@ -214,6 +219,10 @@ function orderedBeforeShipping(day,time,shipped,shippedTime) {
   return day<shipped || (day===shipped && (!time||!shippedTime||time<=shippedTime));
 }
 const platformFeeSql='ROUND((COALESCE(amount,0)+COALESCE(buyer_freight,0))*16.0/1000)';
+export function projectedPurchaseProfit({sale_price,price,qty,allocation}) {
+  if(sale_price==null) return null;
+  return (sale_price-price-Math.round(sale_price*16/1000)-1500)*qty-allocation;
+}
 function markCompleted(id,day,message) {
   run(`UPDATE orders SET completed=?,fee=${platformFeeSql},status=CASE WHEN status='shipped' THEN 'completed' ELSE status END WHERE id=?`,day,id);
   audit('订单',id,message);
@@ -478,6 +487,9 @@ transaction(()=>{
   if(!all('PRAGMA table_info(lots)').some(column=>column.name==='flaws')) {
     db.exec("ALTER TABLE lots ADD COLUMN flaws TEXT NOT NULL DEFAULT ''");
     run("UPDATE lots SET flaws=COALESCE((SELECT flaws FROM products WHERE id=lots.product),'')");
+  }
+  if(!all('PRAGMA table_info(lots)').some(column=>column.name==='sale_price')) {
+    db.exec('ALTER TABLE lots ADD COLUMN sale_price INTEGER');
   }
   const migration='test-orders-keep-inventory';
   run("UPDATE purchases SET source='拍拍二手' WHERE TRIM(source)='拍拍二手自营'");

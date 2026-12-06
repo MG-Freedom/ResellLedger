@@ -174,6 +174,9 @@ body.image-preview:has(.image-nav) {
 .purchase-record-text { max-width:168px; }
 .purchase-product-name { max-width:212px; }
 .purchase-delete { display:inline; }
+.purchase-sale-price { padding:2px 4px; background:transparent; color:inherit; font:inherit; }
+.purchase-sale-price[hidden] { display:none; }
+.purchase-sale-price + input { width:76px; }
 .purchase-delete button { padding:0 3px; background:transparent; color:#9e2d26; text-decoration:underline; font-weight:400; }
 .order-list :is(th,td) { padding:7px 5px; }
 .order-list :is(th,td):first-child { padding-left:8px; }
@@ -184,7 +187,10 @@ body.image-preview:has(.image-nav) {
 .order-profit-gain { color:#a5222b; }
 .order-profit-loss { color:#20633a; }
 [data-custom-dates][hidden] { display:none; }
+#purchase-records :is(th,td) { padding:7px 5px; }
+#purchase-records :is(th,td):first-child { padding-left:8px; }
 #purchase-records :is(th,td):last-child {
+  padding-right:8px;
   position:sticky;
   right:0;
   z-index:1;
