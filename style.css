@@ -185,6 +185,7 @@ body.image-preview:has(.image-nav) {
 .order-list :is(th,td):first-child { padding-left:8px; }
 .order-list :is(th,td):last-child { padding-right:8px; }
 .order-list button { padding:5px 8px; white-space:nowrap; }
+.order-list form[action$="/shipping"] button { background:#245b98; }
 .order-list form[action$="/complete"] button { padding:4px 6px; font-size:13px; }
 .order-list table * { font-weight:400; }
 .order-profit-gain { color:#a5222b; }
