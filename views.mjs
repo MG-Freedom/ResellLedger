@@ -19,7 +19,7 @@ const qty=(value=1)=>field('数量','qty','number',value,'min="1" required');
 const date=(label='日期',value=today())=>field(label,'day','date',value,'required');
 const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
-const card=(title,body)=>`<section><h2>${title}</h2>${body}</section>`;
+const card=(title,body,className='')=>`<section${className?` class="${className}"`:''}><h2>${title}</h2>${body}</section>`;
 const row=(values,{stockUnits,className,category,hidden}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${className?` class="${h(className)}"`:''}${category?` data-purchase-category="${h(category)}"`:''}${hidden?' hidden':''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
 const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">暂无记录</p>';
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
@@ -410,8 +410,15 @@ export function reports(range,type) {
     query.set('start',start);
     query.set('end',end);
   }
-  return layout('经营报表',card('筛选',`<form method="get" action="/reports" data-report-filter><div class="fields">${select('日期范围','period',reportPeriods,period)}${select('订单类型','type',type==='sale'?[['all','全部'],...types]:[['all','全部'],types[1]],type)}<div class="fields" data-custom-dates>${field('开始日期','start','date',start||today())}${field('结束日期','end','date',end||today())}</div></div><a class="button secondary" href="/export?${h(query.toString())}">导出 CSV</a></form>`)+
-    `<div class="tiles">${amounts.join('')}</div>`+card('报表明细',table(['订单','日期','事项',...cols.map(c=>c[1])],entries.map(e=>row([link(e.id,e.number),h(e.day),e.label,...cols.map(([key])=>key==='qty'?(e[key]??0):yuan(e[key]))])))));
+  return layout('经营报表',card('筛选',`<form method="get" action="/reports" data-report-filter><div class="fields">${select('日期范围','period',reportPeriods,period)}${select('订单类型','type',type==='sale'?[['all','全部'],...types]:[['all','全部'],types[1]],type)}<div class="fields" data-custom-dates>${field('开始日期','start','date',start||today())}${field('结束日期','end','date',end||today())}</div><a class="button secondary" href="/export?${h(query.toString())}">导出 CSV</a></div></form>`)+
+    `<div class="tiles report-summary">${amounts.join('')}</div>`+card('报表明细',table(['订单','日期','事项',...cols.map(c=>c[1])],entries.map(e=>row([
+      link(e.id,e.number),h(e.day),e.label,...cols.map(([key])=>{
+        const value=e[key]??0;
+        if(key==='qty') return value;
+        if(key!=='profit'||value===0) return yuan(value);
+        return `<span class="${value>0?'order-profit-gain':'order-profit-loss'}">${value>0?'+':''}${yuan(value)}</span>`;
+      })
+    ]))),'report-details'));
 }
 export function auditPage() {
   return layout('操作记录',card('库存与订单变更',table(['时间','对象','记录编号','变更'],all('SELECT * FROM audit ORDER BY id DESC').map(a=>row([h(a.at)+' UTC',h(a.entity),a.ref,h(a.change)])))));
