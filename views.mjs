@@ -61,7 +61,8 @@ function purchaseSerial(note) {
 export function inventory() {
   const serials=new Map();
   for(const record of all(`SELECT b.product,b.purchase,i.note,i.functional_issue,i.return_status,i.warranty
-    FROM lots b JOIN purchases i ON i.id=b.purchase ORDER BY b.id`)) {
+    FROM lots b JOIN purchases i ON i.id=b.purchase
+    WHERE b.available>0 OR b.inspection>0 ORDER BY b.id`)) {
     const serial=purchaseSerial(record.note);
     if(!serial&&!record.warranty) continue;
     if(!serials.has(record.product)) serials.set(record.product,new Map());
