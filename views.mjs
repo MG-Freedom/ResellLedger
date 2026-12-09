@@ -25,7 +25,7 @@ const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>$
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
 export function layout(title,body) {
-  const navigation=[['/','工作台'],['/inventory','商品库存'],['/purchases','进货管理'],['/orders','订单管理'],['/inventory/sold','已出售商品'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
+  const navigation=[['/','工作台'],['/inventory','商品库存'],['/inventory/prices','商品售价'],['/purchases','进货管理'],['/orders','订单管理'],['/inventory/sold','已出售商品'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ResellLedger</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body><aside><a class="brand" href="/">鱼仓有数<small>ResellLedger</small></a><nav>${navigation.map(([path,label])=>`<a ${title===label?'aria-current="page"':''} href="${path}">${label}</a>`).join('')}</nav></aside><main><header><h1>${h(title)}</h1></header>${body}</main></body></html>`;
 }
 function productForm(action,p={},names=[]) {
@@ -92,7 +92,29 @@ export function inventory() {
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`+
     (p.batch_count?'':` <form class="purchase-delete" method="post" action="/inventory/${p.id}/delete" data-confirm-product-delete="${h(p.name)}"><button type="submit">删除</button></form>`)
     ],{stockUnits:stockUnits(p)});
-  })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
+  })),'inventory-overview')+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
+}
+const productPriceColors=[
+  [/粉/,'pink'],[/紫/,'purple'],[/红/,'red'],[/黄/,'yellow'],
+  [/蓝/,'blue'],[/绿/,'green'],[/白/,'white'],[/黑/,'black']
+];
+export function productPrices() {
+  const prices=all(`SELECT p.id,p.name,p.sku,p.model,p.grade,b.sale_price,COUNT(b.id) AS batches,
+    COALESCE((SELECT SUM(s.available+s.held+s.inspection) FROM lots s WHERE s.product=p.id),0) AS stock_units
+    FROM products p LEFT JOIN lots b ON b.product=p.id AND b.sale_price IS NOT NULL
+    GROUP BY p.id,b.sale_price ORDER BY b.sale_price`)
+    .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
+  return layout('商品售价',card('售价一览',
+    '<div class="fields inventory-filters">'+
+    field('搜索商品','search','search','','data-search placeholder="商品名称或内部编号"')+
+    '<label><input type="checkbox" data-in-stock-only>只显示有库存</label></div>'+
+    table(['商品','内部编号','成色','出售价格','批次数'],prices.map(p=>{
+      const color=productPriceColors.find(([pattern])=>pattern.test(p.name+' '+(p.model??'')))?.[1];
+      return row([
+      `<a href="/inventory/${p.id}/edit">${h(p.name)}</a>`,h(p.sku),h(p.grade)||'—',
+      p.sale_price==null?'未填写':'¥'+yuan(p.sale_price),p.batches
+      ],{stockUnits:p.stock_units,className:color?'product-price-'+color:undefined});
+    }))));
 }
 export function soldProducts() {
   const items=all(`SELECT o.id,o.number,o.completed,o.shipped,o.status,o.sn_note,o.amount,l.lot,l.qty,
@@ -100,9 +122,9 @@ export function soldProducts() {
     FROM orders o JOIN lines l ON l.order_id=o.id
     LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
     LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN direct_shipments d ON d.order_id=o.id
-    WHERE o.type='sale' AND (o.status='shipped' OR o.completed IS NOT NULL)
-    ORDER BY COALESCE(o.completed,o.shipped) DESC,o.id DESC,l.id`);
-  return layout('已出售商品',card('已发货及成交商品',
+    WHERE o.type='sale' AND (o.status IN ('pending','shipped') OR o.completed IS NOT NULL)
+    ORDER BY COALESCE(o.completed,o.shipped,o.day) DESC,o.id DESC,l.id`);
+  return layout('已出售商品',card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
     table(['商品','内部编号','批次','SN 码','数量','发货日期','成交日期','订单','状态','订单金额'],items.map(item=>row([
       `<span class="sold-product-name" title="${h(item.name)}">${h(item.name)}</span>`,h(item.sku||'—'),item.lot??'—',
