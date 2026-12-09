@@ -198,9 +198,8 @@ section:has(> [data-report-filter]) { padding-bottom:12px; margin-bottom:12px; }
   .report-summary { overflow-x:auto; }
   .report-summary .shipping-breakdown { position:static; margin-top:4px; }
 }
-.inventory-overview .scroll { max-height:max(180px,calc(100dvh - 280px)); }
-.report-details .scroll, .inventory-overview .scroll { overscroll-behavior:contain; }
-.report-details th, .inventory-overview th { position:sticky; top:0; z-index:1; }
+.report-details .scroll { overscroll-behavior:contain; }
+.report-details th { position:sticky; top:0; z-index:1; }
 @media (min-width:721px) {
   aside { position:sticky; top:0; align-self:start; height:100dvh; overflow-y:auto; }
   main:has(> .report-details) {
@@ -213,7 +212,7 @@ section:has(> [data-report-filter]) { padding-bottom:12px; margin-bottom:12px; }
   .report-details .scroll { min-height:0; }
 }
 @media (max-width:720px) {
-  .report-details .scroll, .inventory-overview .scroll { max-height:55dvh; }
+  .report-details .scroll { max-height:55dvh; }
 }
 .purchase-delete { display:inline; }
 .purchase-copy-sn { padding:1px 4px; background:transparent; color:#215f47; font-size:12px; font-weight:400; }

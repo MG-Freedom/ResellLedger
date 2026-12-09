@@ -92,7 +92,7 @@ export function inventory() {
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`+
     (p.batch_count?'':` <form class="purchase-delete" method="post" action="/inventory/${p.id}/delete" data-confirm-product-delete="${h(p.name)}"><button type="submit">删除</button></form>`)
     ],{stockUnits:stockUnits(p)});
-  })),'inventory-overview')+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
+  })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }
 const productPriceColors=[
   [/粉/,'pink'],[/紫/,'purple'],[/红/,'red'],[/黄/,'yellow'],
