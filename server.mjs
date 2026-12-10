@@ -143,6 +143,7 @@ createServer(async (request,response)=>{
       ledger.check(request.headers['sec-fetch-site']!=='cross-site','请求来源无效');
     }
     const editPath=path.match(/^\/inventory\/(\d+)\/edit$/);
+    const officialEdit=path.match(/^\/official-direct\/(\d+)\/edit$/);
     const productDeletePath=path.match(/^\/inventory\/(\d+)\/delete$/);
     const purchaseEditPath=path.match(/^\/purchases\/(\d+)\/edit$/);
     const purchaseDeletePath=path.match(/^\/purchases\/(\d+)\/delete$/);
@@ -156,6 +157,11 @@ createServer(async (request,response)=>{
         return send(response,200,view.purchases(url.searchParams.get('filter')??previousFilter));
       }
       if(defaultPages.has(path)) return send(response,200,defaultPages.get(path)());
+      if(path==='/official-direct'||officialEdit) {
+        const item=officialEdit?ledger.one('SELECT * FROM official_products WHERE id=?',Number(officialEdit[1])):undefined;
+        ledger.check(!officialEdit||item,'直发商品不存在');
+        return send(response,200,view.officialProducts(item));
+      }
       if(editPath) {
         const product=ledger.one('SELECT * FROM products WHERE id=?',Number(editPath[1]));
         if(product) return send(response,200,view.editProduct(product));
@@ -193,6 +199,10 @@ createServer(async (request,response)=>{
     if(request.method==='POST') {
       const purchaseForm=path==='/purchases'||purchaseEditPath;
       const form=await formData(request,purchaseForm?(maxPurchasePhotos+1)*maxImageSize+MiB:undefined);
+      if(path==='/official-direct'||officialEdit) {
+        ledger.transaction(()=>ledger.saveOfficialProducts(form,officialEdit?Number(officialEdit[1]):undefined));
+        return redirect(response,'/official-direct');
+      }
       if(salePricePath) {
         const id=Number(salePricePath[1]);
         const unitPrice=salePricePath[2]==='unit-price';

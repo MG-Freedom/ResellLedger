@@ -9,6 +9,7 @@ db.exec(`
 PRAGMA foreign_keys=ON;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE NOT NULL, name TEXT NOT NULL, model TEXT, grade TEXT, flaws TEXT, location TEXT, image TEXT);
+CREATE TABLE IF NOT EXISTS official_products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sale_price INTEGER NOT NULL, supplier_price INTEGER NOT NULL, url TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY, day TEXT, source TEXT, freight INTEGER, extra INTEGER, note TEXT);
 CREATE TABLE IF NOT EXISTS purchase_reports(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchase_images(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
@@ -50,6 +51,39 @@ export function money(value='') {
   const input = String(value || '0');
   check(/^\d{1,8}(\.\d{1,2})?$/.test(input),'金额须为非负数，最多两位小数');
   return Math.round(Number(input)*100);
+}
+export function saveOfficialProducts(form,id) {
+  const keys=['variant','sale_price','supplier_price','url'];
+  const columns=keys.map(key=>form.getAll(key));
+  const ids=form.getAll('variant_id');
+  check(ids.length&&columns.every(values=>values.length===ids.length),'规格明细不完整');
+  const selected=id?one('SELECT name FROM official_products WHERE id=?',id):null;
+  check(!id||selected,'直发商品不存在');
+  const existing=selected?all('SELECT id FROM official_products WHERE name=?',selected.name):[];
+  const submitted=ids.filter(Boolean).map(Number);
+  check(submitted.length===existing.length&&existing.every(item=>submitted.includes(item.id)),'规格已变更，请重新打开编辑页面');
+  ids.forEach((variantId,index)=>{
+    const variant=new URLSearchParams({name:required(form.get('name'))});
+    keys.forEach((key,column)=>variant.set(key,columns[column][index]));
+    saveOfficialProduct(variant,variantId?Number(variantId):undefined);
+  });
+}
+function saveOfficialProduct(form,id) {
+  const name=required(form.get('name'));
+  const variant=form.get('variant')?.trim()??'';
+  const sale=money(required(form.get('sale_price')));
+  const supplier=money(required(form.get('supplier_price')));
+  let url;
+  try { url=new URL(required(form.get('url'))); }
+  catch { throw new Error('请输入有效的官网链接'); }
+  check(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password,'请输入有效的官网链接');
+  const fields=[name,variant,sale,supplier,url.href];
+  if(id) {
+    check(run('UPDATE official_products SET name=?,variant=?,sale_price=?,supplier_price=?,url=? WHERE id=?',...fields,id).changes,'直发商品不存在');
+  } else {
+    id=Number(run('INSERT INTO official_products(name,variant,sale_price,supplier_price,url) VALUES (?,?,?,?,?)',...fields).lastInsertRowid);
+  }
+  audit('官网直发商品',id,'保存 '+name);
 }
 export function date(value) {
   const parsed = new Date(value);
@@ -490,6 +524,9 @@ transaction(()=>{
   }
   if(!all('PRAGMA table_info(lots)').some(column=>column.name==='sale_price')) {
     db.exec('ALTER TABLE lots ADD COLUMN sale_price INTEGER');
+  }
+  if(!all('PRAGMA table_info(official_products)').some(column=>column.name==='variant')) {
+    db.exec("ALTER TABLE official_products ADD COLUMN variant TEXT NOT NULL DEFAULT ''");
   }
   const migration='test-orders-keep-inventory';
   run("UPDATE purchases SET source='拍拍二手' WHERE TRIM(source)='拍拍二手自营'");

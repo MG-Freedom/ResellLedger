@@ -4,10 +4,11 @@ document.addEventListener('click',event=>{
   if(button.hasAttribute('data-back')) history.back();
   if(button.hasAttribute('data-add')) {
     const items=button.previousElementSibling;
-    const clone=items.firstElementChild.cloneNode(true);
+    const template=button.nextElementSibling;
+    const clone=(template instanceof HTMLTemplateElement?template.content.firstElementChild:items.firstElementChild).cloneNode(true);
     for(const input of clone.querySelectorAll('input')) input.value=input.defaultValue;
     items.append(clone);
-    clone.querySelector('select, input').focus();
+    clone.querySelector('select, input:not([type="hidden"])').focus();
   }
   if(button.hasAttribute('data-remove')) {
     const line=button.closest('.line');
@@ -237,6 +238,24 @@ if(purchaseRecords) {
   const filter=purchaseRecords.querySelector('select[name="filter"]');
   const skuFilter=purchaseRecords.querySelector('[name="purchase_sku"]');
   const rows=[...purchaseRecords.querySelectorAll('[data-purchase-category]')];
+  const warrantySort=purchaseRecords.querySelector('[data-warranty-sort]');
+  let warrantyAscending=false;
+  const warrantyDate=row=>{
+    const parts=row.querySelector('[data-warranty]').textContent.match(/(\d{4})[./-](\d{1,2})[./-](\d{1,2})/);
+    return parts?Number(parts[1])*10000+Number(parts[2])*100+Number(parts[3]):0;
+  };
+  warrantySort?.addEventListener('click',()=>{
+    warrantyAscending=!warrantyAscending;
+    warrantySort.textContent='保修情况 '+(warrantyAscending?'↑':'↓');
+    warrantySort.closest('th').setAttribute('aria-sort',warrantyAscending?'ascending':'descending');
+    const sorted=[...rows].sort((a,b)=>{
+      const first=warrantyDate(a);
+      const second=warrantyDate(b);
+      if(!first||!second) return Number(!first)-Number(!second);
+      return warrantyAscending?first-second:second-first;
+    });
+    rows[0].parentElement.append(...sorted);
+  });
   const empty=purchaseRecords.querySelector('[data-purchase-empty]');
   const count=purchaseRecords.querySelector('[data-purchase-count]');
   const profitTotal=purchaseRecords.querySelector('[data-purchase-profit-total]');

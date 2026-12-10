@@ -25,7 +25,7 @@ const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>$
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
 export function layout(title,body) {
-  const navigation=[['/','工作台'],['/inventory','商品库存'],['/inventory/prices','商品售价'],['/purchases','进货管理'],['/orders','订单管理'],['/inventory/sold','已出售商品'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
+  const navigation=[['/','工作台'],['/inventory','商品库存'],['/inventory/prices','商品售价'],['/official-direct','官网直发'],['/purchases','进货管理'],['/orders','订单管理'],['/inventory/sold','已出售商品'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ResellLedger</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body><aside><a class="brand" href="/">鱼仓有数<small>ResellLedger</small></a><nav>${navigation.map(([path,label])=>`<a ${title===label?'aria-current="page"':''} href="${path}">${label}</a>`).join('')}</nav></aside><main><header><h1>${h(title)}</h1></header>${body}</main></body></html>`;
 }
 function productForm(action,p={},names=[]) {
@@ -115,6 +115,40 @@ export function productPrices() {
       p.sale_price==null?'未填写':'¥'+yuan(p.sale_price),p.batches
       ],{stockUnits:p.stock_units,className:color?'product-price-'+color:undefined});
     }))));
+}
+export function officialProducts(item={}) {
+  const path='/official-direct';
+  const groups=new Map();
+  for(const product of all('SELECT * FROM official_products ORDER BY name,variant,id')) {
+    if(!groups.has(product.name)) groups.set(product.name,[]);
+    groups.get(product.name).push(product);
+  }
+  const variantLine=(p={})=>`<div class="line">
+    <input type="hidden" name="variant_id" value="${p.id??''}">
+    ${field('规格','variant','text',p.variant)}
+    ${field('出售单价','sale_price','number',p.id?yuan(p.sale_price):'','min="0" step="0.01" required')}
+    ${field('官网代发价','supplier_price','number',p.id?yuan(p.supplier_price):'','min="0" step="0.01" required')}
+    ${field('官网链接','url','url',p.url,'required')}
+    ${p.id?'':'<button type="button" class="secondary" data-remove>移除</button>'}
+  </div>`;
+  const variants=item.id?groups.get(item.name):[{}];
+  const fields=field('商品名称','name','text',item.name,'required')+
+    `<div class="items">${variants.map(variantLine).join('')}</div><button type="button" class="secondary" data-add>添加规格</button><template>${variantLine()}</template>`;
+  const rows=[...groups].map(([name,products])=>{
+    const details=products.map(p=>{
+      const profit=p.sale_price-p.supplier_price-Math.round(p.sale_price*16/1000);
+      const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
+      return [h(p.variant)||'—','¥'+yuan(p.sale_price),'¥'+yuan(p.supplier_price),
+        `<span class="${color}">${profit>0?'+':''}${yuan(profit)}</span>`,
+        p.sale_price>0?(profit*100/p.sale_price).toFixed(1)+'%':'—',
+        `<a href="${h(p.url)}" target="_blank" rel="noopener noreferrer">打开官网</a>`];
+    });
+    return row([h(name),...details[0].map((_,index)=>details.map(values=>values[index]).join('<br>')),
+      `<a href="${path}/${products[0].id}/edit#official-product-form">编辑</a>`]);
+  });
+  return layout('官网直发',card('直发商品',table(['商品','规格','出售单价','官网代发价','预估利润','利润率','官网链接','操作'],rows),'official-products')+
+    card(item.id?'编辑直发商品':'登记直发商品',
+      `<div id="official-product-form">${form(item.id?path+'/'+item.id+'/edit':path,fields,'保存商品')}${item.id?`<p><a href="${path}">取消编辑</a></p>`:''}</div>`));
 }
 export function soldProducts() {
   const items=all(`SELECT o.id,o.number,o.completed,o.shipped,o.status,o.sn_note,o.amount,l.lot,l.qty,
@@ -225,7 +259,7 @@ export function purchases(filter='all') {
       purchaseNote(record)+(record.note?.trim()?copySerialButton(purchaseSerial(record.note)??record.note.trim()):''),
       record.functional_issue?`<span class="purchase-record-text purchase-issue-text" title="${h(record.functional_issue)}">${h(record.functional_issue)}</span>`:'—',
       record.flaws?`<span class="purchase-record-text purchase-issue-text" title="${h(record.flaws)}">${h(record.flaws)}</span>`:'—',
-      record.warranty?`<span class="purchase-record-text" title="${h(record.warranty)}">${h(record.warranty)}</span>`:'—',
+      `<span class="purchase-record-text" data-warranty title="${h(record.warranty)}">${h(record.warranty)||'—'}</span>`,
       h(purchaseReturnStatuses.get(record.return_status)),
       `<a href="/purchases/${record.purchase}/edit" aria-label="编辑进货单 ${record.purchase}">编辑</a>`+
       (record.linked?'':` <form class="purchase-delete" method="post" action="/purchases/${record.purchase}/delete" data-confirm-purchase-delete="${record.purchase}"><button type="submit">删除</button></form>`)
@@ -237,7 +271,7 @@ export function purchases(filter='all') {
     <output class="inventory-total">预估总利润 <strong data-purchase-profit-total class="${visibleProfit>0?'order-profit-gain':visibleProfit<0?'order-profit-loss':''}">¥${yuan(visibleProfit)}</strong></output>
     <output class="inventory-total">总利润率 <strong data-purchase-margin-total>${visibleSales>0?(visibleProfit*100/visibleSales).toFixed(1)+'%':'—'}</strong></output>
     ${field('快递成本（元/单）','projected_shipping','number','15.00','min="0" step="0.01" required')}</div>`;
-  const headers=['进货单','日期','货源','商品','批次','数量','单价','出售价格','预估利润','利润率','SN 码','功能问题','瑕疵','保修情况','退货状态','操作'];
+  const headers=['进货单','日期','货源','商品','批次','数量','单价','出售价格','预估利润','利润率','SN 码','功能问题','瑕疵','<button type="button" class="purchase-warranty-sort" data-warranty-sort>保修情况 ↕</button>','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+
     repeat(purchaseLine(products,{product:records[0]?.product})),'确认入库','enctype="multipart/form-data"'):'<p>请先<a href="/inventory">登记商品</a>。</p>')+

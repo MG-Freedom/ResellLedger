@@ -172,6 +172,7 @@ body.image-preview:has(.image-nav) {
   text-overflow:ellipsis;
 }
 .purchase-record-text { max-width:168px; }
+.official-products tbody tr:nth-child(even) { background:#f2f6f2; }
 .purchase-issue-text { max-width:124px; }
 .purchase-product-name { max-width:212px; }
 .product-price-pink { background:#fce9f1; }
@@ -215,6 +216,7 @@ section:has(> [data-report-filter]) { padding-bottom:12px; margin-bottom:12px; }
   .report-details .scroll { max-height:55dvh; }
 }
 .purchase-delete { display:inline; }
+.purchase-warranty-sort { padding:0; background:transparent; color:inherit; font:inherit; }
 .purchase-copy-sn { padding:1px 4px; background:transparent; color:#215f47; font-size:12px; font-weight:400; }
 .clipboard-field { position:fixed; top:0; left:0; opacity:0; pointer-events:none; }
 .purchase-sale-price { padding:2px 4px; background:transparent; color:inherit; font:inherit; }
