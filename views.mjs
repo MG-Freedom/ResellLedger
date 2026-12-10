@@ -127,7 +127,7 @@ export function officialProducts(item={}) {
     <input type="hidden" name="variant_id" value="${p.id??''}">
     ${field('规格','variant','text',p.variant)}
     ${field('出售单价','sale_price','number',p.id?yuan(p.sale_price):'','min="0" step="0.01" required')}
-    ${field('官网代发价','supplier_price','number',p.id?yuan(p.supplier_price):'','min="0" step="0.01" required')}
+    ${field('官网代发价（0 表示无货）','supplier_price','number',p.id?yuan(p.supplier_price):'','min="0" step="0.01" required')}
     ${field('官网链接','url','url',p.url,'required')}
     ${p.id?'':'<button type="button" class="secondary" data-remove>移除</button>'}
   </div>`;
@@ -136,17 +136,21 @@ export function officialProducts(item={}) {
     `<div class="items">${variants.map(variantLine).join('')}</div><button type="button" class="secondary" data-add>添加规格</button><template>${variantLine()}</template>`;
   const rows=[...groups].map(([name,products])=>{
     const details=products.map(p=>{
+      const outOfStock=p.supplier_price===0;
       const profit=p.sale_price-p.supplier_price-Math.round(p.sale_price*16/1000);
       const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
-      return [h(p.variant)||'—','¥'+yuan(p.sale_price),'¥'+yuan(p.supplier_price),
-        `<span class="${color}">${profit>0?'+':''}${yuan(profit)}</span>`,
-        p.sale_price>0?(profit*100/p.sale_price).toFixed(1)+'%':'—',
+      return [h(p.variant)||'—','¥'+yuan(p.sale_price),outOfStock?'<span class="order-profit-gain">无货</span>':'¥'+yuan(p.supplier_price),
+        outOfStock?'—':`<span class="${color}">${profit>0?'+':''}${yuan(profit)}</span>`,
+        !outOfStock&&p.sale_price>0?(profit*100/p.sale_price).toFixed(1)+'%':'—',
         `<a href="${h(p.url)}" target="_blank" rel="noopener noreferrer">打开官网</a>`];
     });
     return row([h(name),...details[0].map((_,index)=>details.map(values=>values[index]).join('<br>')),
       `<a href="${path}/${products[0].id}/edit#official-product-form">编辑</a>`]);
   });
-  return layout('官网直发',card('直发商品',table(['商品','规格','出售单价','官网代发价','预估利润','利润率','官网链接','操作'],rows),'official-products')+
+  const variantCount=[...groups.values()].reduce((sum,products)=>sum+products.length,0);
+  return layout('官网直发',card('直发商品',
+    `<p class="inventory-total">共 <strong>${groups.size}</strong> 种商品，<strong>${variantCount}</strong> 条规格记录</p>`+
+    table(['商品','规格','出售单价','官网代发价','预估利润','利润率','官网链接','操作'],rows),'official-products')+
     card(item.id?'编辑直发商品':'登记直发商品',
       `<div id="official-product-form">${form(item.id?path+'/'+item.id+'/edit':path,fields,'保存商品')}${item.id?`<p><a href="${path}">取消编辑</a></p>`:''}</div>`));
 }
