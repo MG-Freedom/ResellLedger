@@ -62,7 +62,7 @@ export function inventory() {
   const serials=new Map();
   for(const record of all(`SELECT b.product,b.purchase,i.note,i.functional_issue,i.return_status,i.warranty
     FROM lots b JOIN purchases i ON i.id=b.purchase
-    WHERE b.available>0 OR b.inspection>0 ORDER BY b.id`)) {
+    WHERE i.return_status<>'returned' AND (b.available>0 OR b.inspection>0) ORDER BY b.id`)) {
     const serial=purchaseSerial(record.note);
     if(!serial&&!record.warranty) continue;
     if(!serials.has(record.product)) serials.set(record.product,new Map());
@@ -75,8 +75,12 @@ export function inventory() {
       productSerials.set(key,{link,warranty:h(record.warranty)||'—'});
     }
   }
-  const items=all(`SELECT p.*,COALESCE(SUM(b.available),0) AS available,COALESCE(SUM(b.held),0) AS held,COALESCE(SUM(b.inspection),0) AS inspection
-  ,COUNT(b.id) AS batch_count FROM products p LEFT JOIN lots b ON b.product=p.id GROUP BY p.id`)
+  const items=all(`SELECT p.*,
+    COALESCE(SUM(b.available) FILTER (WHERE i.return_status<>'returned'),0) AS available,
+    COALESCE(SUM(b.held) FILTER (WHERE i.return_status<>'returned'),0) AS held,
+    COALESCE(SUM(b.inspection) FILTER (WHERE i.return_status<>'returned'),0) AS inspection,
+    COUNT(b.id) AS batch_count
+    FROM products p LEFT JOIN lots b ON b.product=p.id LEFT JOIN purchases i ON i.id=b.purchase GROUP BY p.id`)
     .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
   const stockUnits=p=>p.available+p.held+p.inspection;
   const total=items.reduce((sum,p)=>sum+stockUnits(p),0);
