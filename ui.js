@@ -16,6 +16,12 @@ document.addEventListener('click',event=>{
   }
 });
 document.addEventListener('input',event=>{
+  if(event.target.matches('input[name="tracking"]')) {
+    const tracking=event.target.value.trim().toUpperCase();
+    const carrier=event.target.form?.elements.carrier;
+    if(carrier&&tracking.startsWith('JDX')) carrier.value='京东快递';
+    else if(carrier&&tracking.startsWith('SF')) carrier.value='顺丰快递';
+  }
   if(!event.target.matches('[data-search],[data-in-stock-only],[name="order_type_filter"]')) return;
   const section=event.target.closest('section');
   const query=section.querySelector('[data-search]').value.trim().toLowerCase();
