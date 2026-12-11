@@ -60,19 +60,19 @@ function purchaseSerial(note) {
 }
 export function inventory() {
   const serials=new Map();
-  for(const record of all(`SELECT b.product,b.purchase,i.note,i.functional_issue,i.return_status,i.warranty
+  for(const record of all(`SELECT b.id AS batch_id,b.product,b.purchase,b.flaws,i.note,i.functional_issue,i.return_status,i.warranty
     FROM lots b JOIN purchases i ON i.id=b.purchase
     WHERE i.return_status<>'returned' AND (b.available>0 OR b.inspection>0) ORDER BY b.id`)) {
     const serial=purchaseSerial(record.note);
-    if(!serial&&!record.warranty) continue;
+    if(!serial&&!record.warranty&&!record.flaws) continue;
     if(!serials.has(record.product)) serials.set(record.product,new Map());
     const productSerials=serials.get(record.product);
     const issue=record.functional_issue?.trim();
-    const key=serial??record.purchase;
+    const key=serial??record.batch_id;
     if(issue||!productSerials.has(key)) {
       const highlight=issue?` class="inventory-serial ${purchaseRowClass(record)}" title="${h(issue)}"`:'';
       const link=serial?`<a href="/purchases/${record.purchase}/edit?from=/inventory"${highlight}>${h(serial)}</a>`+copySerialButton(serial):'—';
-      productSerials.set(key,{link,warranty:h(record.warranty)||'—'});
+      productSerials.set(key,{link,warranty:h(record.warranty)||'—',flaws:h(record.flaws)||'—'});
     }
   }
   const items=all(`SELECT p.*,
@@ -87,12 +87,13 @@ export function inventory() {
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
     '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
     `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div>`;
-  return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','可售','占用','待检查','位置','操作'],items.map(p=>{
+  return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','位置','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
     return row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),
     records.map(record=>record.link).join('<br>')||'—',records.map(record=>record.warranty).join('<br>')||'—',
-    h([p.model,p.grade].filter(Boolean).join(' / ')),p.available,p.held,p.inspection,h(p.location),
+    h([p.model,p.grade].filter(Boolean).join(' / ')),records.map(record=>record.flaws).join('<br>')||'—',
+    p.available,p.held,p.inspection,h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`+
     (p.batch_count?'':` <form class="purchase-delete" method="post" action="/inventory/${p.id}/delete" data-confirm-product-delete="${h(p.name)}"><button type="submit">删除</button></form>`)
     ],{stockUnits:stockUnits(p)});
