@@ -54,7 +54,17 @@ if(orderEntry) {
       .map(select=>select.selectedOptions[0]?.dataset.serial).filter(Boolean);
     snNote.value=[...new Set(serials)].join('、');
   }
-  snNote.addEventListener('input',()=>{ edited=true; });
+  snNote.addEventListener('input',()=>{
+    edited=true;
+    const serial=snNote.value.trim().replace(/^SN\s*(?:码)?\s*[:：]\s*/i,'').toUpperCase();
+    if(!serial) return;
+    const batches=[...orderEntry.querySelectorAll('select[name="lot"]:enabled')]
+      .filter(select=>!select.closest('[data-fulfillment][hidden]'));
+    const first=batches[0];
+    if(!first||batches.some(select=>select.selectedOptions[0]?.dataset.serial?.toUpperCase()===serial)) return;
+    const matches=[...first.options].filter(option=>!option.disabled&&option.dataset.serial?.toUpperCase()===serial);
+    if(matches.length===1) first.value=matches[0].value;
+  });
   orderEntry.addEventListener('change',event=>{
     if(event.target.matches('select[name="lot"],select[name="fulfillment"]')) fillSnNote();
   });

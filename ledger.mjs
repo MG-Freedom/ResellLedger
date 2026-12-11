@@ -116,7 +116,7 @@ export const purchaseRecord=id=>one(`SELECT p.*,r.image AS report_image FROM pur
 export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE purchase_id=? ORDER BY rowid',id);
 export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
-export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货']]);
+export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货'],['repair','需要维修']]);
 export function deleteProduct(id) {
   const product=one('SELECT name FROM products WHERE id=?',id);
   check(product,'商品不存在');

@@ -234,7 +234,7 @@ function purchaseRowClass(record) {
   if(record.functional_issue?.trim()) return 'purchase-functional-issue';
 }
 export function purchases(filter='all') {
-  const modes=new Map([['all','全部'],['returns','退货商品'],['issues','待登记退货商品']]);
+  const modes=new Map([['all','全部'],['returns','退货商品'],['issues','待登记退货商品'],['repair','需要维修']]);
   if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
@@ -248,6 +248,7 @@ export function purchases(filter='all') {
   let visibleSales=0;
   const rows=records.map(record=>{
     const category=['pending','returned'].includes(record.return_status)?'returns':
+      record.return_status==='repair'?'repair':
       record.return_status==='none'&&record.functional_issue?.trim()?'issues':'normal';
     const hidden=filter!=='all'&&filter!==category;
     const profit=projectedPurchaseProfit(record);
