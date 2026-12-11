@@ -166,7 +166,10 @@ export function soldProducts() {
     LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN direct_shipments d ON d.order_id=o.id
     WHERE o.type='sale' AND (o.status IN ('pending','shipped') OR o.completed IS NOT NULL)
     ORDER BY COALESCE(o.completed,o.shipped,o.day) DESC,o.id DESC,l.id`);
-  return layout('已出售商品',card('销售商品',
+  const orderAmounts=new Map(items.map(item=>[item.id,item.amount]));
+  const sales=[...orderAmounts.values()].reduce((total,amount)=>total+amount,0);
+  const summary=`<div class="tiles">${tile('成交额','¥'+yuan(sales))}${tile('交易笔数',orderAmounts.size+' 笔')}</div>`;
+  return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
     table(['商品','内部编号','批次','SN 码','数量','发货日期','成交日期','订单','状态','订单金额'],items.map(item=>row([
       `<span class="sold-product-name" title="${h(item.name)}">${h(item.name)}</span>`,h(item.sku||'—'),item.lot??'—',
