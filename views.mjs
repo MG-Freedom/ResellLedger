@@ -186,14 +186,15 @@ export function soldProducts() {
     ${tile('总利润率',gross>0?(totalProfit*100/gross).toFixed(1)+'%':'—')}</div>`;
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
-    table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','服务费（1.6%）','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
-      const {gross,fee,profit}=profits.get(item.id);
+    table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','服务费（1.6%）','快递费','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
+      const {gross,fee,shipping,profit}=profits.get(item.id);
       const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
       return row([
       `<span class="sold-product-name" title="${h(item.name)}">${h(item.name)}</span>`,h(item.sku||'—'),item.lot??'—',
       h(purchaseSerial(item.purchase_note)||item.sn_note||'—'),
       item.qty,yuan(item.purchase_price??Math.round(item.line_cost/item.qty)),'¥'+yuan(item.amount),
       fee>0?`<span class="order-profit-loss">${yuan(-fee)}</span>`:yuan(0),
+      shipping>0?`<span class="order-profit-loss">${yuan(-shipping)}</span>`:yuan(0),
       `<span class="${color}" title="整笔订单利润">${profit>0?'+':''}${yuan(profit)}</span>`,
       gross>0?(profit*100/gross).toFixed(1)+'%':'—',
       h(item.shipped||'—'),h(item.completed||'—'),link(item.id,item.number),orderBadge(item.status,status[item.status])
@@ -320,7 +321,7 @@ function orderProfit(o,cost) {
   const shipping=o.payer==='buyer'?0:o.freight;
   const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
     .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
-  return {gross,fee,profit:(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales};
+  return {gross,fee,shipping,profit:(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales};
 }
 function orderTable(items,showDeadline=false) {
   const headers=['订单号','商品名称','下单时间','类型','发货方式','状态','成交金额','快递公司','快递单号','买家备注'];
