@@ -160,7 +160,7 @@ export function officialProducts(item={}) {
       `<div id="official-product-form">${form(item.id?path+'/'+item.id+'/edit':path,fields,'保存商品')}${item.id?`<p><a href="${path}">取消编辑</a></p>`:''}</div>`));
 }
 export function soldProducts() {
-  const items=all(`SELECT o.id,o.number,o.completed,o.shipped,o.status,o.sn_note,o.amount,l.lot,l.qty,
+  const items=all(`SELECT o.*,l.lot,l.qty,l.cost AS line_cost,b.price AS purchase_price,
     COALESCE(p.name,d.product_name) AS name,p.sku,i.note AS purchase_note
     FROM orders o JOIN lines l ON l.order_id=o.id
     LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
@@ -168,16 +168,29 @@ export function soldProducts() {
     WHERE o.type='sale' AND (o.status IN ('pending','shipped') OR o.completed IS NOT NULL)
     ORDER BY COALESCE(o.completed,o.shipped,o.day) DESC,o.id DESC,l.id`);
   const orderAmounts=new Map(items.map(item=>[item.id,item.amount]));
+  const profits=new Map();
+  for(const item of items) {
+    if(profits.has(item.id)) continue;
+    const cost=lines(item.id).reduce((total,line)=>total+
+      (item.shipped||!line.purchase?line.cost:shipmentCost(line,line)),0);
+    profits.set(item.id,orderProfit(item,cost));
+  }
   const sales=[...orderAmounts.values()].reduce((total,amount)=>total+amount,0);
   const summary=`<div class="tiles">${tile('成交额','¥'+yuan(sales))}${tile('交易笔数',orderAmounts.size+' 笔')}</div>`;
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
-    table(['商品','内部编号','批次','SN 码','数量','发货日期','成交日期','订单','状态','订单金额'],items.map(item=>row([
+    table(['商品','内部编号','批次','SN 码','数量','单价','发货日期','成交日期','订单','状态','订单金额','预估利润','利润率'],items.map(item=>{
+      const {gross,profit}=profits.get(item.id);
+      const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
+      return row([
       `<span class="sold-product-name" title="${h(item.name)}">${h(item.name)}</span>`,h(item.sku||'—'),item.lot??'—',
       h(purchaseSerial(item.purchase_note)||item.sn_note||'—'),
-      item.qty,h(item.shipped||'—'),h(item.completed||'—'),link(item.id,item.number),
-      orderBadge(item.status,status[item.status]),'¥'+yuan(item.amount)
-    ])))));
+      item.qty,yuan(item.purchase_price??Math.round(item.line_cost/item.qty)),h(item.shipped||'—'),h(item.completed||'—'),link(item.id,item.number),
+      orderBadge(item.status,status[item.status]),'¥'+yuan(item.amount),
+      `<span class="${color}" title="整笔订单利润">${profit>0?'+':''}${yuan(profit)}</span>`,
+      gross>0?(profit*100/gross).toFixed(1)+'%':'—'
+      ]);
+    }))));
 }
 export function imagePreview(filename,gallery=[]) {
   const index=gallery.indexOf(filename);
@@ -293,6 +306,14 @@ export function purchases(filter='all') {
 function orderBadge(kind,label) {
   return `<span class="order-badge order-badge--${h(kind)}">${h(label)}</span>`;
 }
+function orderProfit(o,cost) {
+  const gross=o.amount+o.buyer_freight;
+  const fee=o.completed?o.fee:Math.round(gross*16/1000);
+  const shipping=o.payer==='buyer'?0:o.freight;
+  const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
+    .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
+  return {gross,profit:(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales};
+}
 function orderTable(items,showDeadline=false) {
   const headers=['订单号','商品名称','下单时间','类型','发货方式','状态','成交金额','快递公司','快递单号','买家备注'];
   if(showDeadline) {
@@ -319,12 +340,7 @@ function orderTable(items,showDeadline=false) {
     const cost=detail.reduce((total,line)=>total+(line.purchase?shipmentCost(line,line):line.cost),0);
     let profitCell='—';
     if(showDeadline&&o.status!=='cancelled') {
-      const gross=o.amount+o.buyer_freight;
-      const fee=o.completed?o.fee:Math.round(gross*16/1000);
-      const shipping=o.payer==='buyer'?0:o.freight;
-      const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
-        .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
-      const profit=(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales;
+      const {profit}=orderProfit(o,cost);
       const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
       const value=(profit>0?'+':profit<0?'-':'')+yuan(Math.abs(profit));
       profitCell=`<span class="${color}"${o.completed?'':' title="按已登记费用预估"'}>${value}</span>${o.completed?'':' <small>预估</small>'}`;
