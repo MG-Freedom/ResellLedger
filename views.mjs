@@ -176,7 +176,14 @@ export function soldProducts() {
     profits.set(item.id,orderProfit(item,cost));
   }
   const sales=[...orderAmounts.values()].reduce((total,amount)=>total+amount,0);
-  const summary=`<div class="tiles">${tile('成交额','¥'+yuan(sales))}${tile('交易笔数',orderAmounts.size+' 笔')}</div>`;
+  const totals=[...profits.values()];
+  const totalProfit=metrics(totals,'profit');
+  const gross=metrics(totals,'gross');
+  const profitColor=totalProfit>0?'order-profit-gain':totalProfit<0?'order-profit-loss':'';
+  const profitText=(totalProfit>0?'+':'')+yuan(totalProfit);
+  const summary=`<div class="tiles">${tile('成交额','¥'+yuan(sales))}${tile('交易笔数',orderAmounts.size+' 笔')}
+    ${tile('总预估利润',`<b class="${profitColor}">${profitText}</b>`)}
+    ${tile('总利润率',gross>0?(totalProfit*100/gross).toFixed(1)+'%':'—')}</div>`;
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
     table(['商品','内部编号','批次','SN 码','数量','单价','发货日期','成交日期','订单','状态','订单金额','预估利润','利润率'],items.map(item=>{
