@@ -186,16 +186,16 @@ export function soldProducts() {
     ${tile('总利润率',gross>0?(totalProfit*100/gross).toFixed(1)+'%':'—')}</div>`;
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
-    table(['商品','内部编号','批次','SN 码','数量','单价','发货日期','成交日期','订单','状态','订单金额','预估利润','利润率'],items.map(item=>{
+    table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
       const {gross,profit}=profits.get(item.id);
       const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
       return row([
       `<span class="sold-product-name" title="${h(item.name)}">${h(item.name)}</span>`,h(item.sku||'—'),item.lot??'—',
       h(purchaseSerial(item.purchase_note)||item.sn_note||'—'),
-      item.qty,yuan(item.purchase_price??Math.round(item.line_cost/item.qty)),h(item.shipped||'—'),h(item.completed||'—'),link(item.id,item.number),
-      orderBadge(item.status,status[item.status]),'¥'+yuan(item.amount),
+      item.qty,yuan(item.purchase_price??Math.round(item.line_cost/item.qty)),'¥'+yuan(item.amount),
       `<span class="${color}" title="整笔订单利润">${profit>0?'+':''}${yuan(profit)}</span>`,
-      gross>0?(profit*100/gross).toFixed(1)+'%':'—'
+      gross>0?(profit*100/gross).toFixed(1)+'%':'—',
+      h(item.shipped||'—'),h(item.completed||'—'),link(item.id,item.number),orderBadge(item.status,status[item.status])
       ]);
     }))));
 }
