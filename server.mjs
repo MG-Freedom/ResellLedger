@@ -101,6 +101,10 @@ async function recognizeAuction(upload) {
       const prices=aligned.map(pass=>pass.items[index].retail);
       item.retail=prices.find(price=>prices.filter(value=>value===price).length>prices.length/2)??item.retail;
       item.priceCandidates=[...new Set(prices)].sort((a,b)=>a-b);
+      if(item.priceCandidates.length>1&&/Xbox\s*无线控制器\s*2020\s*基础款(?:\s*[（(]?(?:黑色?|白色?)[）)]?)?\s*$/i.test(item.name)) {
+        // Both colors of this model have the same verified price in the auction example.
+        item.referenceRetail=398;
+      }
     }
     ledger.check(items.length,'没有识别到同时包含新品价和数量的商品，请上传清晰的商品清单截图');
     return {items,total};

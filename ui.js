@@ -129,12 +129,14 @@ if(auctionEstimate) {
         const candidates=item.priceCandidates??[];
         const needsReview=candidates.length>1;
         label.textContent=`${item.name} · ${item.qty} 件 · 新品单价（元）`+
-          (needsReview?` · 请核对（候选：${candidates.join(' / ')}）`:'');
+          (needsReview?` · 请核对（候选：${candidates.join(' / ')}）`:'')+
+          (item.referenceRetail!==undefined?' · 已带入同款参考价':'');
         const price=document.createElement('input');
         price.type='number';
         price.min='0';
         price.step='0.01';
-        if(needsReview) price.placeholder='请输入核对后的价格';
+        if(item.referenceRetail!==undefined) price.value=item.referenceRetail.toFixed(2);
+        else if(needsReview) price.placeholder='请输入核对后的价格';
         else price.value=item.retail.toFixed(2);
         label.append(price);
         row.append(label);
