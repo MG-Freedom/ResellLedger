@@ -100,7 +100,7 @@ async function recognizeAuction(upload) {
     for(const [index,item] of items.entries()) {
       const prices=aligned.map(pass=>pass.items[index].retail);
       item.retail=prices.find(price=>prices.filter(value=>value===price).length>prices.length/2)??item.retail;
-      item.priceNeedsReview=new Set(prices).size>1;
+      item.priceCandidates=[...new Set(prices)].sort((a,b)=>a-b);
     }
     ledger.check(items.length,'没有识别到同时包含新品价和数量的商品，请上传清晰的商品清单截图');
     return {items,total};

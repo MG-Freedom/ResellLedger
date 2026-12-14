@@ -134,12 +134,16 @@ if(auctionEstimate) {
       const rows=recognized.map(item=>{
         const row=document.createElement('li');
         const label=document.createElement('label');
-        label.textContent=`${item.name} · ${item.qty} 件 · 新品单价（元）${item.priceNeedsReview?' · 请核对':''}`;
+        const candidates=item.priceCandidates??[];
+        const needsReview=candidates.length>1;
+        label.textContent=`${item.name} · ${item.qty} 件 · 新品单价（元）`+
+          (needsReview?` · 请核对（候选：${candidates.join(' / ')}）`:'');
         const price=document.createElement('input');
         price.type='number';
         price.min='0';
         price.step='0.01';
-        price.value=item.retail.toFixed(2);
+        if(needsReview) price.placeholder='请输入核对后的价格';
+        else price.value=item.retail.toFixed(2);
         label.append(price);
         row.append(label);
         return row;
@@ -167,6 +171,12 @@ if(auctionEstimate) {
     const template=auctionEstimate.querySelector('template');
     const prices=[...preview.querySelectorAll('input[type="number"]')];
     if(!prices.every(price=>price.reportValidity())) return;
+    const unconfirmed=prices.findIndex((price,index)=>price.value===''&&recognized[index].priceCandidates?.length>1);
+    if(unconfirmed!==-1) {
+      showStatus('请先填写标有「请核对」的新品单价。');
+      prices[unconfirmed].focus();
+      return;
+    }
     const rows=recognized.map(({name,qty},index)=>{
       const row=template.content.firstElementChild.cloneNode(true);
       row.querySelector('[name="auction_product"]').value=name;
