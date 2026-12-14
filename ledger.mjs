@@ -140,7 +140,11 @@ function stock(lot,available,held,inspection,reason,day=today()) {
 export const purchaseRecord=id=>one(`SELECT p.*,r.image AS report_image FROM purchases p
   LEFT JOIN purchase_reports r ON r.purchase_id=p.id WHERE p.id=?`,id);
 export const purchasePhotos=id=>all('SELECT image FROM purchase_photos WHERE purchase_id=? ORDER BY rowid',id);
-export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked
+export const purchaseLots=id=>all(`SELECT b.*,EXISTS(SELECT 1 FROM lines l WHERE l.lot=b.id) AS linked,
+  (SELECT COUNT(*) FROM returns r JOIN lines l ON l.id=r.line
+    WHERE l.lot=b.id AND r.qty>0 AND r.status IN ('inspection','closed')) AS customer_returns,
+  (SELECT COUNT(*) FROM returns r JOIN lines l ON l.id=r.line
+    WHERE l.lot=b.id AND r.qty>0 AND r.status='open') AS pending_customer_returns
   FROM lots b WHERE b.purchase=? ORDER BY b.id`,id);
 export const purchaseReturnStatuses=new Map([['none','未登记退货'],['pending','退货处理中'],['returned','已退货'],['repair','需要维修']]);
 export function deleteProduct(id) {

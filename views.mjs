@@ -81,9 +81,7 @@ export function inventory() {
     COALESCE(SUM(b.available) FILTER (WHERE i.return_status<>'returned'),0) AS available,
     COALESCE(SUM(b.held) FILTER (WHERE i.return_status<>'returned'),0) AS held,
     COALESCE(SUM(b.inspection) FILTER (WHERE i.return_status<>'returned'),0) AS inspection,
-    COUNT(b.id) AS batch_count,
-    (SELECT COUNT(*) FROM returns r JOIN lines l ON l.id=r.line JOIN lots rb ON rb.id=l.lot
-      WHERE rb.product=p.id AND r.qty>0 AND r.status='closed') AS return_count
+    COUNT(b.id) AS batch_count
     FROM products p LEFT JOIN lots b ON b.product=p.id LEFT JOIN purchases i ON i.id=b.purchase GROUP BY p.id`)
     .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
   const stockUnits=p=>p.available+p.held+p.inspection;
@@ -94,8 +92,7 @@ export function inventory() {
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','位置','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
     return row([
-    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name)+
-      (p.return_count?' '+orderBadge('refunded',`退过货 · ${p.return_count} 次`):''),h(p.sku),
+    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),
     records.map(record=>record.link).join('<br>')||'—',records.map(record=>record.warranty).join('<br>')||'—',
     h([p.model,p.grade].filter(Boolean).join(' / ')),records.map(record=>record.flaws).join('<br>')||'—',
     p.available,p.held,p.inspection,h(p.location),
@@ -341,7 +338,10 @@ function purchaseLine(products,b={}) {
 export function editPurchase(purchase,batches,returnPath='/purchases') {
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
   const locked=batches.some(b=>b.linked);
-  const details=batches.map(b=>`<div class="line"><strong>批次 ${b.id}${b.linked?'（已关联订单）':''}</strong>${purchaseLine(products,b)}</div>`).join('');
+  const details=batches.map(b=>`<div class="line"><strong>批次 ${b.id}${b.linked?'（已关联订单）':''}</strong>
+    ${b.customer_returns?orderBadge('refunded',`客户退货 · ${b.customer_returns} 次`):''}
+    ${b.pending_customer_returns?orderBadge('refund_open',`客户退货处理中 · ${b.pending_customer_returns} 次`):''}
+    ${purchaseLine(products,b)}</div>`).join('');
   return layout('编辑进货单',card('进货单 #'+purchase.id,
     (locked?'<p>已关联订单的批次明细和进货日期已锁定。</p>':'')+
     form('/purchases/'+purchase.id+'/edit?from='+encodeURIComponent(returnPath),purchaseFields({...purchase,locked})+'<div class="items">'+details+'</div>','保存修改','enctype="multipart/form-data"')+
