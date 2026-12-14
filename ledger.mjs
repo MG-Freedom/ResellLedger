@@ -403,9 +403,14 @@ export function afterSales(id,action,form) {
     const line=lines(id).find(line=>line.id===r.line);
     if(action==='receive') {
       check(item.type==='sale','刷单售后仅支持退款记录');
-      check(r.status==='open' && r.qty>0,'只有待处理退货可以收货');
-      stock(line.lot,0,0,r.qty,'售后 #'+r.id+' 收货');
-      run("UPDATE returns SET status='inspection' WHERE id=?",r.id);
+      const supplement=r.status==='closed'&&r.qty===0&&!item.platform;
+      check((r.status==='open'&&r.qty>0)||supplement,'该售后不能登记收货');
+      const qty=supplement?integer(form.get('received_qty'),1):r.qty;
+      const reserved=returns(id).filter(entry=>entry.line===r.line&&entry.id!==r.id)
+        .reduce((sum,entry)=>sum+entry.qty,0);
+      check(qty+reserved<=line.qty,'退货数量超出已发货数量');
+      stock(line.lot,0,0,qty,'售后 #'+r.id+' 收货');
+      run("UPDATE returns SET status='inspection',qty=? WHERE id=?",qty,r.id);
     } else if(action==='inspect') {
       check(item.type==='sale','刷单售后仅支持退款记录');
       check(r.status==='inspection','请先登记收货');
@@ -475,7 +480,18 @@ export function report(range,type) {
       if(matches(o.completed)&&o.fee) add(o,o.completed,'刷单服务费',{fee:o.fee});
       continue;
     }
-    if(!o.completed) continue;
+    if(!o.completed) {
+      if(o.status==='refunded') {
+        const refunds=returns(o.id).filter(r=>r.status==='closed');
+        const day=refunds.reduce((latest,r)=>r.day>latest?r.day:latest,'');
+        if(matches(day)) {
+          const shipping=o.payer==='buyer'?0:o.freight;
+          const profit=o.amount+o.buyer_freight-shipping-refunds.reduce((total,r)=>total+r.refund+r.freight,0);
+          add(o,day,'未成交退款净留',{profit});
+        }
+      }
+      continue;
+    }
     const cost=detail.reduce((sum,l)=>sum+l.cost,0);
     const shipping=o.payer==='buyer'?0:o.freight;
     const sales=o.amount+o.buyer_freight;

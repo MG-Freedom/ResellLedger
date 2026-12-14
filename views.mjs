@@ -60,11 +60,13 @@ function purchaseSerial(note) {
 }
 export function inventory() {
   const serials=new Map();
-  for(const record of all(`SELECT b.id AS batch_id,b.product,b.purchase,b.flaws,i.note,i.functional_issue,i.return_status,i.warranty
+  for(const record of all(`SELECT b.id AS batch_id,b.product,b.purchase,b.flaws,i.note,i.functional_issue,i.return_status,i.warranty,
+    (SELECT COUNT(*) FROM returns r JOIN lines l ON l.id=r.line
+      WHERE l.lot=b.id AND r.qty>0 AND r.status IN ('inspection','closed')) AS return_count
     FROM lots b JOIN purchases i ON i.id=b.purchase
     WHERE i.return_status<>'returned' AND (b.available>0 OR b.inspection>0) ORDER BY b.id`)) {
     const serial=purchaseSerial(record.note);
-    if(!serial&&!record.warranty&&!record.flaws) continue;
+    if(!serial&&!record.warranty&&!record.flaws&&!record.return_count) continue;
     if(!serials.has(record.product)) serials.set(record.product,new Map());
     const productSerials=serials.get(record.product);
     const issue=record.functional_issue?.trim();
@@ -72,14 +74,16 @@ export function inventory() {
     if(issue||!productSerials.has(key)) {
       const highlight=issue?` class="inventory-serial ${purchaseRowClass(record)}" title="${h(issue)}"`:'';
       const link=serial?`<a href="/purchases/${record.purchase}/edit?from=/inventory"${highlight}>${h(serial)}</a>`+copySerialButton(serial):'—';
-      productSerials.set(key,{link,warranty:h(record.warranty)||'—',flaws:h(record.flaws)||'—'});
+      productSerials.set(key,{link:link+(record.return_count?` <small>退货 ${record.return_count} 次</small>`:''),warranty:h(record.warranty)||'—',flaws:h(record.flaws)||'—'});
     }
   }
   const items=all(`SELECT p.*,
     COALESCE(SUM(b.available) FILTER (WHERE i.return_status<>'returned'),0) AS available,
     COALESCE(SUM(b.held) FILTER (WHERE i.return_status<>'returned'),0) AS held,
     COALESCE(SUM(b.inspection) FILTER (WHERE i.return_status<>'returned'),0) AS inspection,
-    COUNT(b.id) AS batch_count
+    COUNT(b.id) AS batch_count,
+    (SELECT COUNT(*) FROM returns r JOIN lines l ON l.id=r.line JOIN lots rb ON rb.id=l.lot
+      WHERE rb.product=p.id AND r.qty>0 AND r.status='closed') AS return_count
     FROM products p LEFT JOIN lots b ON b.product=p.id LEFT JOIN purchases i ON i.id=b.purchase GROUP BY p.id`)
     .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
   const stockUnits=p=>p.available+p.held+p.inspection;
@@ -90,7 +94,8 @@ export function inventory() {
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','位置','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
     return row([
-    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),
+    (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name)+
+      (p.return_count?' '+orderBadge('refunded',`退过货 · ${p.return_count} 次`):''),h(p.sku),
     records.map(record=>record.link).join('<br>')||'—',records.map(record=>record.warranty).join('<br>')||'—',
     h([p.model,p.grade].filter(Boolean).join(' / ')),records.map(record=>record.flaws).join('<br>')||'—',
     p.available,p.held,p.inspection,h(p.location),
@@ -169,11 +174,18 @@ export function soldProducts() {
     ORDER BY COALESCE(o.completed,o.shipped,o.day) DESC,o.id DESC,l.id`);
   const orderAmounts=new Map(items.map(item=>[item.id,item.amount]));
   const profits=new Map();
+  let shippedOrders=0;
+  let shippingTotal=0;
   for(const item of items) {
     if(profits.has(item.id)) continue;
     const cost=lines(item.id).reduce((total,line)=>total+
       (item.shipped||!line.purchase?line.cost:shipmentCost(line,line)),0);
-    profits.set(item.id,orderProfit(item,cost));
+    const result=orderProfit(item,cost);
+    profits.set(item.id,result);
+    if(item.shipped) {
+      shippedOrders++;
+      shippingTotal+=result.shipping;
+    }
   }
   const sales=[...orderAmounts.values()].reduce((total,amount)=>total+amount,0);
   const totals=[...profits.values()];
@@ -183,7 +195,8 @@ export function soldProducts() {
   const profitText=(totalProfit>0?'+':'')+yuan(totalProfit);
   const summary=`<div class="tiles">${tile('成交额','¥'+yuan(sales))}${tile('交易笔数',orderAmounts.size+' 笔')}
     ${tile('总预估利润',`<b class="${profitColor}">${profitText}</b>`)}
-    ${tile('总利润率',gross>0?(totalProfit*100/gross).toFixed(1)+'%':'—')}</div>`;
+    ${tile('总利润率',gross>0?(totalProfit*100/gross).toFixed(1)+'%':'—')}
+    ${tile('快递平均成本',shippedOrders?'¥'+yuan(shippingTotal/shippedOrders):'—')}</div>`;
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
     table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','服务费（1.6%）','快递费','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
@@ -317,7 +330,7 @@ function orderBadge(kind,label) {
 }
 function orderProfit(o,cost) {
   const gross=o.amount+o.buyer_freight;
-  const fee=o.completed?o.fee:Math.round(gross*16/1000);
+  const fee=o.completed?o.fee:['refund_open','inspection','refunded'].includes(o.status)?0:Math.round(gross*16/1000);
   const shipping=o.payer==='buyer'?0:o.freight;
   const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
     .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
@@ -429,8 +442,10 @@ export function orderPage(id) {
     const records=returns(id).map(r=>{
       const rid=`<input type="hidden" name="return_id" value="${r.id}">`;
       const next=r.status==='inspection' && o.type==='sale'?action('inspect',rid+field('恢复可售数量','good','number',r.qty,'min="0" max="'+r.qty+'" required')+field('检查结果','result','text','','required'),'完成检查'):
-        r.status==='open' && (o.type==='sale'||r.qty===0)?action(r.qty?'receive':'refund',rid,r.qty?'登记收货':'确认退款'):'';
-      return row([h(r.name),h(r.day),yuan(r.refund),yuan(r.freight),r.qty,({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.note),h(r.result),next]);
+        r.status==='open' && (o.type==='sale'||r.qty===0)?action(r.qty?'receive':'refund',rid,r.qty?'登记收货':'确认退款'):
+        r.status==='closed'&&r.qty===0&&o.type==='sale'&&!o.platform
+          ?action('receive',rid+field('实际退回数量','received_qty','number',1,'min="1" required'),'补登退货收货'):'';
+      return row([h(r.name),h(r.day),yuan(r.refund),yuan(r.freight),r.qty,({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.note),h(r.result),`<div id="return-${r.id}">${next}</div>`]);
     });
     sections.push(card('售后记录',table(['商品','退款日期','退款','退货运费','退货数量','进度','备注','检查结果','操作'],records)));
     sections.push(card('登记售后',action('add',select('商品','line',detail.map(l=>[l.id,l.lot?l.name+' · 批次 '+l.lot:l.name]))+date('退款日期')+amount('退款金额','refund')+amount('退货快递成本','freight')+(o.type==='sale'&&!o.platform?field('退货数量（仅退款填 0）','qty','number','0','min="0" required'):'<input type="hidden" name="qty" value="0">')+field('备注','note'),'登记售后')));
@@ -438,7 +453,18 @@ export function orderPage(id) {
   return layout('订单详情',sections.join(''));
 }
 export function afterSalesPage() {
-  return layout('售后管理',card('售后进度',table(['订单','商品','日期','退款','退货数量','进度','结果'],all(`SELECT r.*,o.number,o.id AS oid,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line JOIN orders o ON o.id=l.order_id LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY r.id DESC`).map(r=>row([link(r.oid,r.number),h(r.name),h(r.day),yuan(r.refund),r.qty,({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.result)])))));
+  const records=all(`SELECT r.*,o.number,o.id AS oid,o.completed,o.type,l.lot,
+    o.amount+o.buyer_freight-CASE WHEN o.payer='buyer' THEN 0 ELSE o.freight END
+      -SUM(r.refund+r.freight) OVER (PARTITION BY o.id) AS retained,
+    COALESCE(p.name,d.product_name) AS name
+    FROM returns r JOIN lines l ON l.id=r.line JOIN orders o ON o.id=l.order_id
+    LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
+    LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY r.id DESC`);
+  return layout('售后管理',card('售后进度',table(['订单','商品','日期','退款','退货数量','预计净留金额','进度','结果'],
+    records.map(r=>row([link(r.oid,r.number),h(r.name),h(r.day),yuan(r.refund),r.qty,
+      r.completed?'—':`<span class="${r.retained>0?'order-profit-gain':r.retained<0?'order-profit-loss':''}">${r.retained>0?'+':''}${Number(yuan(r.retained))}</span>`,
+      ({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.result)+
+      (r.status==='closed'&&r.qty===0&&r.type==='sale'&&r.lot?`<a href="/orders/${r.oid}#return-${r.id}">补登退货收货</a>`:'')])))));
 }
 export const metrics=(entries,key)=>entries.reduce((sum,e)=>sum+(e[key]??0),0);
 const tile=(name,value,breakdown)=>breakdown
