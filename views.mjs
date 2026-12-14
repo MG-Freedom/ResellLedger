@@ -223,7 +223,6 @@ export function auctionEstimate(item,blank=false) {
       ${field('整批其他费用','auction_extra','number',decimal(settings.extra),'min="0" step="0.01"')}
       ${field('每件出货快递费','auction_shipping','number',decimal(settings.shipping),'min="0" step="0.01"')}
       ${field('平台费率（%）','auction_rate','number',decimal(settings.rate),'min="0" max="100" step="0.01"')}
-      ${field('目标加价率（%）','auction_markup','number',decimal(settings.markup===undefined?1000:settings.markup),'min="0" step="0.01"')}
     </div>
     <div class="tiles" aria-live="polite">
       ${tile('商品数量','<b data-auction-qty>—</b>')}
@@ -234,7 +233,6 @@ export function auctionEstimate(item,blank=false) {
       ${tile('预计利润率','<b data-auction-margin>—</b>')}
     </div>
     <p>估算进货单价 = 整批拍卖价 × 该款新品单价 ÷ 整批新品总值。<span data-auction-cost-status aria-live="polite"></span></p>
-    <p>预计出售单价留空时使用建议售价。建议售价覆盖平台费、出货快递费和按件均摊的其他费用，目标利润按进货成本乘加价率计算。</p>
     <div class="fields">
       <label>从图片导入<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-auction-image></label>
       <button type="button" class="secondary" data-auction-recognize>识别图片</button>

@@ -31,7 +31,6 @@ if(auctionEstimate) {
     const extra=cents(input('extra'));
     const shipping=cents(input('shipping'));
     const rate=cents(input('rate'));
-    const markup=cents(input('markup'));
     const items=[...auctionEstimate.querySelectorAll('.items .line')].map(line=>({
       line,
       qty:read(line.querySelector('[name="auction_qty"]')),
@@ -52,13 +51,6 @@ if(auctionEstimate) {
       const incomplete=item.qty===null||item.retail===null||item.retail<=0;
       const cost=bid!==null&&!incomplete?Math.round(bid*(item.retail/retailTotal)):null;
       output.value=incomplete?'待补资料':bid===null?'待填整批拍卖价':missing?'暂估 '+format(cost):format(cost);
-      const saleInput=item.line.querySelector('[name="auction_sale"]');
-      // Round the target up to whole cents before solving for the gross price.
-      const target=cost!==null&&!missing&&rate!==null&&rate<10000&&markup!==null&&shipping!==null&&extra!==null
-        ?Math.ceil(cost*(1+markup/10000)+shipping+extra/count):null;
-      const suggested=target===null?null:Math.ceil(target*10000/(10000-rate));
-      saleInput.placeholder=suggested===null?'':'建议 '+(suggested/100).toFixed(2);
-      if(saleInput.value===''&&saleInput.validity.valid) item.price=suggested;
     }
     const priced=count!==null&&items.every(item=>item.price!==null);
     const sales=priced?items.reduce((sum,item)=>sum+item.price*item.qty,0):null;

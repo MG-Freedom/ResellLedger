@@ -67,7 +67,6 @@ export function saveAuctionTemplate(form,id) {
     extra:optionalAmount(form.get('auction_extra')),
     shipping:optionalAmount(form.get('auction_shipping')),
     rate:optionalAmount(form.get('auction_rate')),
-    markup:optionalAmount(form.get('auction_markup')??'10'),
     lines:names.map((product,index)=>[
       product.trim(),quantities[index]===''?'':integer(quantities[index],1),optionalAmount(prices[index]),optionalAmount(retailPrices[index])
     ])
