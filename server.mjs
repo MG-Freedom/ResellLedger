@@ -58,7 +58,7 @@ async function recognizeAuction(upload) {
   ledger.check(!auctionOcrRunning,'正在识别另一张截图，请稍后再试');
   auctionOcrRunning=true;
   try {
-    const raw=await new Promise((resolve,reject)=>{
+    const read=dpi=>new Promise((resolve,reject)=>{
       const installed=process.platform==='win32'&&process.env.ProgramFiles
         ?join(process.env.ProgramFiles,'Tesseract-OCR','tesseract.exe'):null;
       const executable=process.env.TESSERACT_PATH||(installed&&existsSync(installed)?installed:'tesseract');
@@ -66,25 +66,41 @@ async function recognizeAuction(upload) {
       const languageArgs=existsSync(join(localLanguages,'chi_sim.traineddata'))&&existsSync(join(localLanguages,'eng.traineddata'))
         ?['--tessdata-dir',localLanguages]:[];
       const child=execFile(executable,
-        ['stdin','stdout',...languageArgs,'-l','chi_sim+eng','--psm','6','-c','thresholding_method=2'],{timeout:60000,maxBuffer:512*1024},(error,output)=>{
+        ['stdin','stdout',...languageArgs,'-l','chi_sim+eng','--psm','6',...(dpi?['--dpi',String(dpi)]:[]),'-c','thresholding_method=2'],{timeout:20000,maxBuffer:512*1024},(error,output)=>{
           if(error) reject(new Error(error.code==='ENOENT'?'服务器未安装 Tesseract 中文识别组件':'截图识别失败，请检查中文识别组件或换一张清晰的截图'));
           else resolve(output);
         });
       child.stdin.on('error',()=>{});
       child.stdin.end(bytes);
     });
-    const text=raw.normalize('NFKC').replace(/(?<=[\p{Script=Han}])[ \t]+(?=[\p{Script=Han}])/gu,'');
-    const total=Number(text.match(/全部\s*商品\s*(\d+)\s*件/)?.[1]??text.match(/全部\s*\((\d+)\)/)?.[1])||null;
-    const pattern=/^[^\n\d]*?(\d+(?:[.,]\d{1,2})?)(?:[ \t]*共[ \t]*|[ \t]+)(\d+)[ \t]*件/gm;
-    const items=[];
-    let start=0;
-    for(const match of text.matchAll(pattern)) {
-      const lines=text.slice(start,match.index).split(/\r?\n/);
-      const heading=lines.findLast(line=>/\d\s*成新.{4,}/.test(line)&&!/^\s*自营/.test(line))
-        ??lines.findLast(line=>/(?:微软|xbox|microsoft)/i.test(line));
-      const name=heading?.replace(/^.*?[【\[]\s*\d+\s*成新\s*[】\]]\s*/,'').trim();
-      items.push({name:name||'待核对商品',retail:Number(match[1].replace(',','.')),qty:Number(match[2])});
-      start=match.index+match[0].length;
+    const parse=raw=>{
+      const text=raw.normalize('NFKC').replace(/(?<=[\p{Script=Han}])[ \t]+(?=[\p{Script=Han}])/gu,'');
+      const total=Number(text.match(/全部\s*商品\s*(\d+)\s*件/)?.[1]??text.match(/全部\s*\((\d+)\)/)?.[1])||null;
+      const pattern=/^[^\n]*?(?<![\d.,])(\d+(?:[.,]\d{1,2})?)(?:[ \t]*共[ \t]*|[ \t]+)(\d+)[ \t]*件/gm;
+      const items=[];
+      let start=0;
+      for(const match of text.matchAll(pattern)) {
+        const lines=text.slice(start,match.index).split(/\r?\n/);
+        start=match.index+match[0].length;
+        if(/全部\s*商品/.test(match[0])) continue;
+        const heading=lines.findLast(line=>/\d\s*成新.{4,}/.test(line)&&!/^\s*自营/.test(line))
+          ??lines.findLast(line=>/(?:微软|xbox|microsoft)/i.test(line));
+        const name=heading?.replace(/^.*?[【\[]\s*\d+\s*成新\s*[】\]]\s*/,'').trim();
+        items.push({name:name||'待核对商品',retail:Number(match[1].replace(',','.')),qty:Number(match[2])});
+      }
+      return {items,total};
+    };
+    const passes=[];
+    for(const dpi of [300,null,600]) passes.push(parse(await read(dpi)));
+    const total=passes.find(pass=>pass.total!==null)?.total??null;
+    const complete=pass=>total!==null&&pass.items.reduce((sum,item)=>sum+item.qty,0)===total;
+    const primary=passes.find(complete)??passes.reduce((best,pass)=>pass.items.length>best.items.length?pass:best);
+    const items=primary.items;
+    const aligned=passes.filter(pass=>pass.items.length===items.length&&pass.items.every((item,index)=>item.qty===items[index].qty));
+    for(const [index,item] of items.entries()) {
+      const prices=aligned.map(pass=>pass.items[index].retail);
+      item.retail=prices.find(price=>prices.filter(value=>value===price).length>prices.length/2)??item.retail;
+      item.priceNeedsReview=new Set(prices).size>1;
     }
     ledger.check(items.length,'没有识别到同时包含新品价和数量的商品，请上传清晰的商品清单截图');
     return {items,total};

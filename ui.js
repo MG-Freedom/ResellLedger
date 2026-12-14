@@ -134,7 +134,7 @@ if(auctionEstimate) {
       const rows=recognized.map(item=>{
         const row=document.createElement('li');
         const label=document.createElement('label');
-        label.textContent=`${item.name} · ${item.qty} 件 · 新品单价（元）`;
+        label.textContent=`${item.name} · ${item.qty} 件 · 新品单价（元）${item.priceNeedsReview?' · 请核对':''}`;
         const price=document.createElement('input');
         price.type='number';
         price.min='0';
