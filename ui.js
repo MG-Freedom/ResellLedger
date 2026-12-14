@@ -15,6 +15,173 @@ document.addEventListener('click',event=>{
     if(line.parentElement.children.length>1) line.remove();
   }
 });
+const auctionEstimate=document.querySelector('[data-auction-estimate]');
+if(auctionEstimate) {
+  const read=input=>input.value!==''&&input.validity.valid?input.valueAsNumber:null;
+  const cents=value=>value===null?null:Math.round(value*100);
+  const format=value=>value===null?'—':'¥'+(value/100).toFixed(2);
+  const render=(name,value)=>{
+    const output=auctionEstimate.querySelector('[data-auction-'+name+']');
+    if(output.textContent!==value) output.textContent=value;
+    return output;
+  };
+  const update=()=>{
+    const input=name=>read(auctionEstimate.querySelector('[name="auction_'+name+'"]'));
+    const bid=cents(input('bid'));
+    const extra=cents(input('extra'));
+    const shipping=cents(input('shipping'));
+    const rate=cents(input('rate'));
+    const markup=cents(input('markup'));
+    const items=[...auctionEstimate.querySelectorAll('.items .line')].map(line=>({
+      line,
+      qty:read(line.querySelector('[name="auction_qty"]')),
+      retail:cents(read(line.querySelector('[name="auction_retail"]'))),
+      price:cents(read(line.querySelector('[name="auction_sale"]')))
+    }));
+    const count=items.every(item=>item.qty!==null)?items.reduce((sum,item)=>sum+item.qty,0):null;
+    const costable=items.filter(item=>item.qty!==null&&item.retail!==null&&item.retail>0);
+    const retailTotal=costable.reduce((sum,item)=>sum+item.retail*item.qty,0);
+    const missing=items.length-costable.length;
+    render('cost-status',[
+      bid===null?'请填写上方的「整批拍卖价」，即可计算进货单价。':'',
+      missing?`还有 ${missing} 款需要填写数量或大于 0 的新品单价。`:'',
+      missing&&bid!==null&&retailTotal>0?'当前仅按资料齐全的商品分摊，补齐后会重算。':''
+    ].join(''));
+    for(const item of items) {
+      const output=item.line.querySelector('[data-auction-unit-cost]');
+      const incomplete=item.qty===null||item.retail===null||item.retail<=0;
+      const cost=bid!==null&&!incomplete?Math.round(bid*(item.retail/retailTotal)):null;
+      output.value=incomplete?'待补资料':bid===null?'待填整批拍卖价':missing?'暂估 '+format(cost):format(cost);
+      const saleInput=item.line.querySelector('[name="auction_sale"]');
+      // Round the target up to whole cents before solving for the gross price.
+      const target=cost!==null&&!missing&&rate!==null&&rate<10000&&markup!==null&&shipping!==null&&extra!==null
+        ?Math.ceil(cost*(1+markup/10000)+shipping+extra/count):null;
+      const suggested=target===null?null:Math.ceil(target*10000/(10000-rate));
+      saleInput.placeholder=suggested===null?'':'建议 '+(suggested/100).toFixed(2);
+      if(saleInput.value===''&&saleInput.validity.valid) item.price=suggested;
+    }
+    const priced=count!==null&&items.every(item=>item.price!==null);
+    const sales=priced?items.reduce((sum,item)=>sum+item.price*item.qty,0):null;
+    const fee=priced&&rate!==null
+      ?items.reduce((sum,item)=>sum+Math.round(item.price*rate/10000)*item.qty,0):null;
+    const freight=count!==null&&shipping!==null?count*shipping:null;
+    const profit=[sales,fee,freight,bid,extra].every(value=>value!==null)
+      ?sales-fee-freight-bid-extra:null;
+    render('qty',count===null?'—':count+' 件');
+    render('sales',format(sales));
+    render('fee',format(fee));
+    render('freight',format(freight));
+    const profitOutput=render('profit',profit===null?'—':(profit>0?'+':'')+(profit/100).toFixed(2));
+    profitOutput.classList.toggle('order-profit-gain',profit>0);
+    profitOutput.classList.toggle('order-profit-loss',profit<0);
+    render('margin',profit!==null&&sales>0?(profit*100/sales).toFixed(1)+'%':'—');
+  };
+  const productLists=new Map([...auctionEstimate.querySelectorAll('#auction-products option')]
+    .map(option=>[option.value,option.dataset.priceList]));
+  auctionEstimate.addEventListener('input',event=>{
+    if(event.target.name==='auction_product') {
+      const sale=event.target.closest('.line').querySelector('[name="auction_sale"]');
+      sale.setAttribute('list',productLists.get(event.target.value)||'auction-prices');
+    }
+    update();
+  });
+  const updateMoveButtons=()=>{
+    for(const line of auctionEstimate.querySelector('.items').children) {
+      line.querySelector('[data-auction-move="up"]').disabled=!line.previousElementSibling;
+      line.querySelector('[data-auction-move="down"]').disabled=!line.nextElementSibling;
+    }
+  };
+  auctionEstimate.addEventListener('click',event=>{
+    const button=event.target.closest('[data-auction-move]');
+    if(!button) return;
+    const line=button.closest('.line');
+    if(button.dataset.auctionMove==='up') line.previousElementSibling.before(line);
+    else line.nextElementSibling.after(line);
+    updateMoveButtons();
+    (button.disabled?line.querySelector('[data-auction-move]:enabled'):button)?.focus();
+  });
+  document.addEventListener('click',event=>{
+    const button=event.target.closest('button[data-add],button[data-remove]');
+    if(button&&event.composedPath().includes(auctionEstimate)) {
+      updateMoveButtons();
+      update();
+    }
+  });
+  updateMoveButtons();
+  update();
+  const preview=auctionEstimate.querySelector('[data-auction-preview]');
+  const image=auctionEstimate.querySelector('[data-auction-image]');
+  const recognize=auctionEstimate.querySelector('[data-auction-recognize]');
+  const status=auctionEstimate.querySelector('[data-auction-ocr-status]');
+  let recognized=[];
+  const showStatus=message=>{
+    status.textContent=message;
+    status.hidden=!message;
+  };
+  recognize.addEventListener('click',async()=>{
+    preview.hidden=true;
+    if(!image.files.length) return showStatus('请先选择一张拍卖商品截图。');
+    const body=new FormData();
+    body.set('image',image.files[0]);
+    recognize.disabled=image.disabled=true;
+    showStatus('正在识别图片…');
+    try {
+      const response=await fetch('/auction-estimate/import',{method:'POST',body});
+      const result=await response.json();
+      if(!response.ok) throw new Error(result.message);
+      recognized=result.items;
+      const count=recognized.reduce((sum,item)=>sum+item.qty,0);
+      const rows=recognized.map(item=>{
+        const row=document.createElement('li');
+        const label=document.createElement('label');
+        label.textContent=`${item.name} · ${item.qty} 件 · 新品单价（元）`;
+        const price=document.createElement('input');
+        price.type='number';
+        price.min='0';
+        price.step='0.01';
+        price.value=item.retail.toFixed(2);
+        label.append(price);
+        row.append(label);
+        return row;
+      });
+      preview.querySelector('ul').replaceChildren(...rows);
+      const expected=result.total===null?'未识别到截图总件数。':
+        `截图标注 ${result.total} 件${count===result.total?'，数量一致。':'，数量有出入，请核对。'}`;
+      showStatus(`识别到 ${recognized.length} 款，共 ${count} 件。${expected}请对照原图核对商品名称和新品价。`);
+      preview.hidden=false;
+    } catch(error) {
+      showStatus(error.message||'图片识别失败，请重试。');
+    } finally {
+      recognize.disabled=image.disabled=false;
+    }
+  });
+  image.addEventListener('change',()=>{
+    preview.hidden=true;
+    showStatus('');
+  });
+  auctionEstimate.querySelector('[data-auction-cancel]').addEventListener('click',()=>{
+    preview.hidden=true;
+    showStatus('');
+  });
+  auctionEstimate.querySelector('[data-auction-import]').addEventListener('click',()=>{
+    const template=auctionEstimate.querySelector('template');
+    const prices=[...preview.querySelectorAll('input[type="number"]')];
+    if(!prices.every(price=>price.reportValidity())) return;
+    const rows=recognized.map(({name,qty},index)=>{
+      const row=template.content.firstElementChild.cloneNode(true);
+      row.querySelector('[name="auction_product"]').value=name;
+      row.querySelector('[name="auction_qty"]').value=qty;
+      row.querySelector('[name="auction_retail"]').value=prices[index].value;
+      row.querySelector('[name="auction_sale"]').setAttribute('list',productLists.get(name)||'auction-prices');
+      return row;
+    });
+    auctionEstimate.querySelector('.items').replaceChildren(...rows);
+    preview.hidden=true;
+    updateMoveButtons();
+    update();
+    showStatus('商品明细已填入。请核对名称、数量和新品价，再填写预计出售单价。');
+  });
+}
 document.addEventListener('input',event=>{
   if(event.target.matches('input[name="tracking"]')) {
     const tracking=event.target.value.trim().toUpperCase();

@@ -10,6 +10,7 @@ PRAGMA foreign_keys=ON;
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, sku TEXT UNIQUE NOT NULL, name TEXT NOT NULL, model TEXT, grade TEXT, flaws TEXT, location TEXT, image TEXT);
 CREATE TABLE IF NOT EXISTS official_products(id INTEGER PRIMARY KEY, name TEXT NOT NULL, sale_price INTEGER NOT NULL, supplier_price INTEGER NOT NULL, url TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS auction_templates(id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY, day TEXT, source TEXT, freight INTEGER, extra INTEGER, note TEXT);
 CREATE TABLE IF NOT EXISTS purchase_reports(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchase_images(purchase_id INTEGER PRIMARY KEY REFERENCES purchases, image TEXT NOT NULL);
@@ -51,6 +52,32 @@ export function money(value='') {
   const input = String(value || '0');
   check(/^\d{1,8}(\.\d{1,2})?$/.test(input),'金额须为非负数，最多两位小数');
   return Math.round(Number(input)*100);
+}
+export function saveAuctionTemplate(form,id) {
+  const name=form.get('template_name')?.trim();
+  check(name&&name.length<=100,'请输入模板名称，最多 100 个字');
+  const names=form.getAll('auction_product');
+  const quantities=form.getAll('auction_qty');
+  const prices=form.getAll('auction_sale');
+  const retailPrices=form.getAll('auction_retail');
+  check(names.length&&[quantities,prices,retailPrices].every(values=>values.length===names.length),'商品明细不完整');
+  const optionalAmount=value=>value===''?null:money(value);
+  const settings=JSON.stringify({
+    bid:optionalAmount(form.get('auction_bid')),
+    extra:optionalAmount(form.get('auction_extra')),
+    shipping:optionalAmount(form.get('auction_shipping')),
+    rate:optionalAmount(form.get('auction_rate')),
+    markup:optionalAmount(form.get('auction_markup')??'10'),
+    lines:names.map((product,index)=>[
+      product.trim(),quantities[index]===''?'':integer(quantities[index],1),optionalAmount(prices[index]),optionalAmount(retailPrices[index])
+    ])
+  });
+  check(form.get('auction_rate')===''||money(form.get('auction_rate'))<=10000,'平台费率不能超过 100%');
+  if(id) {
+    check(run('UPDATE auction_templates SET name=?,settings=? WHERE id=?',name,settings,id).changes,'拍卖模板不存在');
+    return id;
+  }
+  return Number(run('INSERT INTO auction_templates(name,settings) VALUES (?,?)',name,settings).lastInsertRowid);
 }
 export function saveOfficialProducts(form,id) {
   const keys=['variant','sale_price','supplier_price','url'];

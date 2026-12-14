@@ -25,7 +25,7 @@ const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>$
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
 export function layout(title,body) {
-  const navigation=[['/','工作台'],['/inventory','商品库存'],['/inventory/prices','商品售价'],['/official-direct','官网直发'],['/purchases','进货管理'],['/orders','订单管理'],['/inventory/sold','已出售商品'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
+  const navigation=[['/','工作台'],['/inventory','商品库存'],['/inventory/prices','商品售价'],['/official-direct','官网直发'],['/auction-estimate','拍卖利润测算'],['/purchases','进货管理'],['/orders','订单管理'],['/inventory/sold','已出售商品'],['/after-sales','售后管理'],['/reports','经营报表'],['/audit','操作记录']];
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ResellLedger</title><link rel="stylesheet" href="/style.css"><script src="/ui.js" defer></script></head><body><aside><a class="brand" href="/">鱼仓有数<small>ResellLedger</small></a><nav>${navigation.map(([path,label])=>`<a ${title===label?'aria-current="page"':''} href="${path}">${label}</a>`).join('')}</nav></aside><main><header><h1>${h(title)}</h1></header>${body}</main></body></html>`;
 }
 function productForm(action,p={},names=[]) {
@@ -108,12 +108,15 @@ const productPriceColors=[
   [/粉/,'pink'],[/紫/,'purple'],[/红/,'red'],[/黄/,'yellow'],
   [/蓝/,'blue'],[/绿/,'green'],[/白/,'white'],[/黑/,'black']
 ];
-export function productPrices() {
-  const prices=all(`SELECT p.id,p.name,p.sku,p.model,p.grade,b.sale_price,COUNT(b.id) AS batches,
+function listedProductPrices() {
+  return all(`SELECT p.id,p.name,p.sku,p.model,p.grade,b.sale_price,COUNT(b.id) AS batches,
     COALESCE((SELECT SUM(s.available+s.held+s.inspection) FROM lots s WHERE s.product=p.id),0) AS stock_units
     FROM products p LEFT JOIN lots b ON b.product=p.id AND b.sale_price IS NOT NULL
     GROUP BY p.id,b.sale_price ORDER BY b.sale_price`)
     .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
+}
+export function productPrices() {
+  const prices=listedProductPrices();
   return layout('商品售价',card('售价一览',
     '<div class="fields inventory-filters">'+
     field('搜索商品','search','search','','data-search placeholder="商品名称或内部编号"')+
@@ -163,6 +166,93 @@ export function officialProducts(item={}) {
     table(['商品','规格','出售单价','官网代发价','预估利润','利润率','官网链接','操作'],rows),'official-products')+
     card(item.id?'编辑直发商品':'登记直发商品',
       `<div id="official-product-form">${form(item.id?path+'/'+item.id+'/edit':path,fields,'保存商品')}${item.id?`<p><a href="${path}">取消编辑</a></p>`:''}</div>`));
+}
+export function auctionEstimate(item,blank=false) {
+  const products=[
+    ['Xbox 2020 彩色款（红）',2,423],['Xbox Nano 口袋手柄',5,329],['Xbox 红色限定款',2,598],
+    ['Xbox 磨砂黑＋USB-C 线缆',16,398],['Xbox 绿色款',2,558],['Xbox 同步充电套件＋USB-C 线缆',2,159],
+    ['Xbox Elite 2 黑色',1,1398],['Xbox 2020 基础款（黑）',2,398],['Xbox Elite 2 白色',5,940],
+    ['Xbox 紫蓝彩色款',2,423],['Xbox 粉色款',2,423],['Xbox 2020 基础款（白）',5,398]
+  ];
+  const retailByName=new Map(products.map(([name,,retail])=>[name,retail*100]));
+  retailByName.set('Xbox 战争机器限量版',59800);
+  retailByName.set('Xbox X25周年定制版',55800);
+  const settings=item?JSON.parse(item.settings):{bid:null,extra:0,shipping:1500,rate:160};
+  const lines=settings.lines??(blank?[['',1]]:products.map(([name,qty])=>[name,qty]));
+  const templates=all('SELECT id,name FROM auction_templates ORDER BY id DESC');
+  const options=new Map([...products,...lines].filter(([name])=>name).map(([name])=>[name,new Set()]));
+  const allPrices=new Set();
+  for(const product of listedProductPrices()) {
+    const name=[product.name,product.sku,product.grade].filter(Boolean).join(' · ');
+    if(!options.has(name)) options.set(name,new Set());
+    if(product.sale_price==null) continue;
+    options.get(name).add(product.sale_price);
+    allPrices.add(product.sale_price);
+  }
+  const productOptions=[...options].map(([name,prices],index)=>({
+    name,prices,listId:prices.size?'auction-prices-'+index:'auction-prices'
+  }));
+  const priceList=(id,prices)=>`<datalist id="${id}">${[...prices].sort((a,b)=>a-b)
+    .map(price=>`<option value="${yuan(price)}"></option>`).join('')}</datalist>`;
+  const decimal=value=>value==null?'':yuan(value);
+  const line=(name='',qty=1,price=null,retail=retailByName.get(name))=>`<div class="line">
+    ${field('商品','auction_product','text',name,'list="auction-products"')}
+    ${field('数量','auction_qty','number',qty,'min="1" step="1"')}
+    ${field('新品单价','auction_retail','number',decimal(retail),'min="0" step="0.01"')}
+    <label>估算进货单价<input type="text" data-auction-unit-cost value="—" readonly></label>
+    ${field('预计出售单价','auction_sale','number',decimal(price),`list="${productOptions.find(option=>option.name===name)?.listId??'auction-prices'}" min="0" step="0.01"`)}
+    <button type="button" class="secondary" data-remove>移除</button>
+    <button type="button" class="secondary" data-auction-move="up">上移</button>
+    <button type="button" class="secondary" data-auction-move="down">下移</button>
+  </div>`;
+  const templateOptions=[['','示例模板'],...templates.map(template=>[template.id,template.name])];
+  if(blank) templateOptions.unshift(['new','空白模板']);
+  const picker=`<form method="get" action="/auction-estimate" class="fields" data-auto-submit>
+    ${select('打开模板','template',templateOptions,blank?'new':item?.id??'',false)}
+    <a href="/auction-estimate?template=new">新建空白模板</a>
+  </form>`;
+  return layout('拍卖利润测算',card('整批利润测算',picker+`<form method="post" action="/auction-estimate" data-auction-estimate>
+    <input type="hidden" name="template_id" value="${item?.id??''}">
+    <div class="fields">
+      ${field('模板名称','template_name','text',item?.name??'','maxlength="100" required')}
+      <button name="save" value="update">保存模板</button>
+      ${item?'<button class="secondary" name="save" value="copy">另存为新模板</button>':''}
+    </div>
+    <div class="fields">
+      ${field('整批拍卖价','auction_bid','number',decimal(settings.bid),'min="0" step="0.01"')}
+      ${field('整批其他费用','auction_extra','number',decimal(settings.extra),'min="0" step="0.01"')}
+      ${field('每件出货快递费','auction_shipping','number',decimal(settings.shipping),'min="0" step="0.01"')}
+      ${field('平台费率（%）','auction_rate','number',decimal(settings.rate),'min="0" max="100" step="0.01"')}
+      ${field('目标加价率（%）','auction_markup','number',decimal(settings.markup===undefined?1000:settings.markup),'min="0" step="0.01"')}
+    </div>
+    <div class="tiles" aria-live="polite">
+      ${tile('商品数量','<b data-auction-qty>—</b>')}
+      ${tile('预计销售额','<b data-auction-sales>—</b>')}
+      ${tile('预计平台费','<b data-auction-fee>—</b>')}
+      ${tile('预计出货快递费','<b data-auction-freight>—</b>')}
+      ${tile('预计净利润','<b data-auction-profit>—</b>')}
+      ${tile('预计利润率','<b data-auction-margin>—</b>')}
+    </div>
+    <p>估算进货单价 = 整批拍卖价 × 该款新品单价 ÷ 整批新品总值。<span data-auction-cost-status aria-live="polite"></span></p>
+    <p>预计出售单价留空时使用建议售价。建议售价覆盖平台费、出货快递费和按件均摊的其他费用，目标利润按进货成本乘加价率计算。</p>
+    <div class="fields">
+      <label>从图片导入<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" data-auction-image></label>
+      <button type="button" class="secondary" data-auction-recognize>识别图片</button>
+    </div>
+    <p data-auction-ocr-status role="status" hidden></p>
+    <div data-auction-preview hidden>
+      <h3>识别结果</h3>
+      <ul></ul>
+      <button type="button" class="secondary" data-auction-import>用识别结果替换商品明细</button>
+      <button type="button" class="secondary" data-auction-cancel>取消</button>
+    </div>
+    <div class="items">${lines.map(([name,qty,price,retail])=>line(name,qty,price,retail)).join('')}</div>
+    <button type="button" class="secondary" data-add>添加商品</button><template>${line()}</template>
+    <datalist id="auction-products">${productOptions.map(({name,listId})=>
+      `<option value="${h(name)}" data-price-list="${listId}"></option>`).join('')}</datalist>
+    ${priceList('auction-prices',allPrices)}
+    ${productOptions.filter(({prices})=>prices.size).map(({listId,prices})=>priceList(listId,prices)).join('')}
+  </form>`));
 }
 export function soldProducts() {
   const items=all(`SELECT o.*,l.lot,l.qty,l.cost AS line_cost,b.price AS purchase_price,
@@ -330,8 +420,12 @@ function orderBadge(kind,label) {
 }
 function orderProfit(o,cost) {
   const gross=o.amount+o.buyer_freight;
-  const fee=o.completed?o.fee:['refund_open','inspection','refunded'].includes(o.status)?0:Math.round(gross*16/1000);
   const shipping=o.payer==='buyer'?0:o.freight;
+  if(!o.completed&&['refund_open','inspection','refunded'].includes(o.status)) {
+    const refunds=returns(o.id).reduce((total,r)=>total+r.refund+r.freight,0);
+    return {gross,fee:0,shipping,profit:gross-shipping-refunds};
+  }
+  const fee=o.completed?o.fee:Math.round(gross*16/1000);
   const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
     .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
   return {gross,fee,shipping,profit:(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales};

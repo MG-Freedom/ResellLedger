@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import * as ledger from './ledger.mjs';
 import * as view from './views.mjs';
@@ -48,6 +49,48 @@ async function saveImage(upload) {
   const image=randomUUID()+'.'+imageExtension(bytes);
   writeFileSync(join(imageDir,image),bytes,{flag:'wx'});
   return image;
+}
+let auctionOcrRunning=false;
+async function recognizeAuction(upload) {
+  ledger.check(upload instanceof File&&upload.size>0&&upload.size<=maxImageSize,'请选择不超过 7 MB 的截图');
+  const bytes=Buffer.from(await upload.arrayBuffer());
+  imageExtension(bytes);
+  ledger.check(!auctionOcrRunning,'正在识别另一张截图，请稍后再试');
+  auctionOcrRunning=true;
+  try {
+    const raw=await new Promise((resolve,reject)=>{
+      const installed=process.platform==='win32'&&process.env.ProgramFiles
+        ?join(process.env.ProgramFiles,'Tesseract-OCR','tesseract.exe'):null;
+      const executable=process.env.TESSERACT_PATH||(installed&&existsSync(installed)?installed:'tesseract');
+      const localLanguages=join(ledger.data,'tessdata');
+      const languageArgs=existsSync(join(localLanguages,'chi_sim.traineddata'))&&existsSync(join(localLanguages,'eng.traineddata'))
+        ?['--tessdata-dir',localLanguages]:[];
+      const child=execFile(executable,
+        ['stdin','stdout',...languageArgs,'-l','chi_sim+eng','--psm','6','-c','thresholding_method=2'],{timeout:60000,maxBuffer:512*1024},(error,output)=>{
+          if(error) reject(new Error(error.code==='ENOENT'?'服务器未安装 Tesseract 中文识别组件':'截图识别失败，请检查中文识别组件或换一张清晰的截图'));
+          else resolve(output);
+        });
+      child.stdin.on('error',()=>{});
+      child.stdin.end(bytes);
+    });
+    const text=raw.normalize('NFKC').replace(/(?<=[\p{Script=Han}])[ \t]+(?=[\p{Script=Han}])/gu,'');
+    const total=Number(text.match(/全部\s*商品\s*(\d+)\s*件/)?.[1]??text.match(/全部\s*\((\d+)\)/)?.[1])||null;
+    const pattern=/^[^\n\d]*?(\d+(?:[.,]\d{1,2})?)(?:[ \t]*共[ \t]*|[ \t]+)(\d+)[ \t]*件/gm;
+    const items=[];
+    let start=0;
+    for(const match of text.matchAll(pattern)) {
+      const lines=text.slice(start,match.index).split(/\r?\n/);
+      const heading=lines.findLast(line=>/\d\s*成新.{4,}/.test(line)&&!/^\s*自营/.test(line))
+        ??lines.findLast(line=>/(?:微软|xbox|microsoft)/i.test(line));
+      const name=heading?.replace(/^.*?[【\[]\s*\d+\s*成新\s*[】\]]\s*/,'').trim();
+      items.push({name:name||'待核对商品',retail:Number(match[1].replace(',','.')),qty:Number(match[2])});
+      start=match.index+match[0].length;
+    }
+    ledger.check(items.length,'没有识别到同时包含新品价和数量的商品，请上传清晰的商品清单截图');
+    return {items,total};
+  } finally {
+    auctionOcrRunning=false;
+  }
 }
 async function saveProduct(form,id) {
   const name=ledger.required(form.get('name'));
@@ -152,6 +195,12 @@ createServer(async (request,response)=>{
       ?purchaseOrigin:'/purchases';
     const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+))?$/);
     if(request.method==='GET') {
+      if(path==='/auction-estimate') {
+        const selected=url.searchParams.get('template');
+        const item=selected&&selected!=='new'?ledger.one('SELECT * FROM auction_templates WHERE id=?',selected):null;
+        ledger.check(!selected||selected==='new'||item,'拍卖模板不存在');
+        return send(response,200,view.auctionEstimate(item,selected==='new'));
+      }
       if(path==='/purchases') {
         const previousFilter=url.searchParams.get('issues')==='1'?'issues':url.searchParams.get('returns')==='1'?'returns':'all';
         return send(response,200,view.purchases(url.searchParams.get('filter')??previousFilter));
@@ -199,6 +248,13 @@ createServer(async (request,response)=>{
     if(request.method==='POST') {
       const purchaseForm=path==='/purchases'||purchaseEditPath;
       const form=await formData(request,purchaseForm?(maxPurchasePhotos+1)*maxImageSize+MiB:undefined);
+      if(path==='/auction-estimate/import') {
+        return send(response,200,JSON.stringify(await recognizeAuction(form.get('image'))),'application/json; charset=utf-8');
+      }
+      if(path==='/auction-estimate') {
+        const id=ledger.saveAuctionTemplate(form,form.get('save')==='copy'?null:form.get('template_id'));
+        return redirect(response,'/auction-estimate?template='+id);
+      }
       if(path==='/official-direct'||officialEdit) {
         ledger.transaction(()=>ledger.saveOfficialProducts(form,officialEdit?Number(officialEdit[1]):undefined));
         return redirect(response,'/official-direct');
@@ -259,7 +315,7 @@ createServer(async (request,response)=>{
       console.error(error);
       message='保存失败，请检查录入的数据';
     }
-    if(purchaseJson) return send(response,400,JSON.stringify({message}),'application/json; charset=utf-8');
+    if(purchaseJson||path==='/auction-estimate/import') return send(response,400,JSON.stringify({message}),'application/json; charset=utf-8');
     send(response,400,view.layout('操作未完成','<section><p role="alert">'+view.escape(message)+'</p><button type="button" data-back>返回上一页</button></section>'));
   }
 }).listen(port,host,()=>{
