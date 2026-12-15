@@ -41,6 +41,7 @@ if(auctionEstimate) {
     const costable=items.filter(item=>item.qty!==null&&item.retail!==null&&item.retail>0);
     const retailTotal=costable.reduce((sum,item)=>sum+item.retail*item.qty,0);
     const missing=items.length-costable.length;
+    const unitFee=price=>Math.round(price*rate/10000);
     render('cost-status',[
       bid===null?'请填写上方的「整批拍卖价」，即可计算进货单价。':'',
       missing?`还有 ${missing} 款需要填写数量或大于 0 的新品单价。`:'',
@@ -51,11 +52,20 @@ if(auctionEstimate) {
       const incomplete=item.qty===null||item.retail===null||item.retail<=0;
       const cost=bid!==null&&!incomplete?Math.round(bid*(item.retail/retailTotal)):null;
       output.value=incomplete?'待补资料':bid===null?'待填整批拍卖价':missing?'暂估 '+format(cost):format(cost);
+      const revenue=item.price*item.qty;
+      const profit=cost!==null&&count>0&&item.price!==null&&rate!==null&&shipping!==null&&extra!==null
+        ?revenue-(cost+unitFee(item.price)+shipping)*item.qty-Math.round(extra*item.qty/count):null;
+      const profitField=item.line.querySelector('[data-auction-line-profit]');
+      profitField.value=profit===null?'—':(profit>0?'+':'')+(profit/100).toFixed(2);
+      profitField.classList.toggle('order-profit-gain',profit>0);
+      profitField.classList.toggle('order-profit-loss',profit<0);
+      item.line.querySelector('[data-auction-line-margin]').value=profit!==null&&revenue>0
+        ?(profit*100/revenue).toFixed(1)+'%':'—';
     }
     const priced=count!==null&&items.every(item=>item.price!==null);
     const sales=priced?items.reduce((sum,item)=>sum+item.price*item.qty,0):null;
     const fee=priced&&rate!==null
-      ?items.reduce((sum,item)=>sum+Math.round(item.price*rate/10000)*item.qty,0):null;
+      ?items.reduce((sum,item)=>sum+unitFee(item.price)*item.qty,0):null;
     const freight=count!==null&&shipping!==null?count*shipping:null;
     const profit=[sales,fee,freight,bid,extra].every(value=>value!==null)
       ?sales-fee-freight-bid-extra:null;
@@ -412,6 +422,8 @@ purchaseRecords?.addEventListener('click',event=>{
   if(button&&event.detail===0) editPurchaseSalePrice(button);
 });
 document.addEventListener('submit',event=>{
+  const template=event.submitter?.dataset.confirmTemplateDelete;
+  if(template&&!window.confirm(`确定删除模板「${template}」？此操作无法撤销。`)) event.preventDefault();
   const name=event.target.dataset.confirmProductDelete;
   if(name&&!window.confirm(`确定删除商品「${name}」？此操作无法撤销。`)) event.preventDefault();
 });

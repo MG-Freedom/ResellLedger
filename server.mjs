@@ -277,6 +277,11 @@ createServer(async (request,response)=>{
       if(path==='/auction-estimate/import') {
         return send(response,200,JSON.stringify(await recognizeAuction(form.get('image'))),'application/json; charset=utf-8');
       }
+      const auctionDelete=path.match(/^\/auction-estimate\/(\d+)\/delete$/);
+      if(auctionDelete) {
+        ledger.run('DELETE FROM auction_templates WHERE id=?',auctionDelete[1]);
+        return redirect(response,'/auction-estimate');
+      }
       if(path==='/auction-estimate') {
         const id=ledger.saveAuctionTemplate(form,form.get('save')==='copy'?null:form.get('template_id'));
         return redirect(response,'/auction-estimate?template='+id);

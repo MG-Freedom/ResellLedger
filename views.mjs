@@ -198,6 +198,8 @@ export function auctionEstimate(item,blank=false) {
     ${field('新品单价','auction_retail','number',decimal(retail),'min="0" step="0.01"')}
     <label>估算进货单价<input type="text" data-auction-unit-cost value="—" readonly></label>
     ${field('预计出售单价','auction_sale','number',decimal(price),`list="${productOptions.find(option=>option.name===name)?.listId??'auction-prices'}" min="0" step="0.01"`)}
+    <label>预估利润<input type="text" size="9" data-auction-line-profit value="—" readonly></label>
+    <label>利润率<input type="text" size="6" data-auction-line-margin value="—" readonly></label>
     <button type="button" class="secondary" data-remove>移除</button>
     <button type="button" class="secondary" data-auction-move="up">上移</button>
     <button type="button" class="secondary" data-auction-move="down">下移</button>
@@ -214,6 +216,7 @@ export function auctionEstimate(item,blank=false) {
       ${field('模板名称','template_name','text',item?.name??'','maxlength="100" required')}
       <button name="save" value="update">保存模板</button>
       ${item?'<button class="secondary" name="save" value="copy">另存为新模板</button>':''}
+      ${item?`<button class="secondary" type="submit" formaction="/auction-estimate/${item.id}/delete" formnovalidate data-confirm-template-delete="${h(item.name)}">删除模板</button>`:''}
     </div>
     <div class="fields">
       ${field('整批拍卖价','auction_bid','number',decimal(settings.bid),'min="0" step="0.01"')}
