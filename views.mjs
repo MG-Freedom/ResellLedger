@@ -52,7 +52,8 @@ export function editProduct(product) {
   return layout('编辑商品',card(h(product.name),productForm('/inventory/'+product.id+'/edit',product)+
     '<p class="form-back"><a href="/inventory">取消并返回商品库存</a></p>')+card('进货批次',records));
 }
-const copySerialButton=serial=>` <button type="button" class="purchase-copy-sn" data-copy-sn="${h(serial)}" aria-label="复制 SN 码">复制</button>`;
+const copyValueButton=(value,label)=>` <button type="button" class="purchase-copy-sn" data-copy-sn="${h(value)}" aria-label="复制${h(label)}">复制</button>`;
+const copySerialButton=serial=>copyValueButton(serial,' SN 码');
 function purchaseSerial(note) {
   const text=note?.trim()??'';
   return text.match(/^SN\s*(?:码)?\s*[:：]\s*([A-Z0-9-]+)$/i)?.[1]
@@ -220,6 +221,7 @@ export function auctionEstimate(item,blank=false) {
     </div>
     <div class="fields">
       ${field('整批拍卖价','auction_bid','number',decimal(settings.bid),'min="0" step="0.01"')}
+      <button type="button" class="secondary" data-auction-raise disabled>加价 1%</button>
       ${field('整批其他费用','auction_extra','number',decimal(settings.extra),'min="0" step="0.01"')}
       ${field('每件出货快递费','auction_shipping','number',decimal(settings.shipping),'min="0" step="0.01"')}
       ${field('平台费率（%）','auction_rate','number',decimal(settings.rate),'min="0" max="100" step="0.01"')}
@@ -463,7 +465,7 @@ function orderTable(items,showDeadline=false) {
       profitCell=`<span class="${color}"${o.completed?'':' title="按已登记费用预估"'}>${value}</span>${o.completed?'':' <small>预估</small>'}`;
     }
     return row([
-    link(o.id,o.number),
+    link(o.id,o.number)+copyValueButton(o.number,'订单号'),
     productName(detail),
     `<a href="/orders/${o.id}#ordered-time">${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</a>`,
     orderBadge(o.type,o.type==='sale'?'普通销售':'刷单'),
@@ -472,7 +474,7 @@ function orderTable(items,showDeadline=false) {
     ...(showDeadline?[detail.length?yuan(cost):'—']:[]),
     yuan(o.amount),...(showDeadline?[profitCell]:[]),h(o.carrier),h(o.tracking),
     ...(showDeadline?[o.status==='shipped'&&o.auto_complete_at
-      ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—',h(o.sn_note||'—')]:[]),
+      ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—',o.sn_note?h(o.sn_note)+copyValueButton(o.sn_note,' SN 码备注'):'—']:[]),
     ...(showDeadline?[listAction(o)]:[]),
     h(o.buyer)
     ]);

@@ -28,6 +28,7 @@ if(auctionEstimate) {
   const update=()=>{
     const input=name=>read(auctionEstimate.querySelector('[name="auction_'+name+'"]'));
     const bid=cents(input('bid'));
+    auctionEstimate.querySelector('[data-auction-raise]').disabled=bid===null||bid<=0;
     const extra=cents(input('extra'));
     const shipping=cents(input('shipping'));
     const rate=cents(input('rate'));
@@ -78,6 +79,11 @@ if(auctionEstimate) {
     profitOutput.classList.toggle('order-profit-loss',profit<0);
     render('margin',profit!==null&&sales>0?(profit*100/sales).toFixed(1)+'%':'—');
   };
+  auctionEstimate.querySelector('[data-auction-raise]').addEventListener('click',()=>{
+    const bid=auctionEstimate.querySelector('[name="auction_bid"]');
+    bid.value=Math.ceil(cents(read(bid))*101/10000);
+    update();
+  });
   const productLists=new Map([...auctionEstimate.querySelectorAll('#auction-products option')]
     .map(option=>[option.value,option.dataset.priceList]));
   auctionEstimate.addEventListener('input',event=>{
