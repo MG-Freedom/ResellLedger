@@ -53,15 +53,14 @@ if(auctionEstimate) {
       const incomplete=item.qty===null||item.retail===null||item.retail<=0;
       const cost=bid!==null&&!incomplete?Math.round(bid*(item.retail/retailTotal)):null;
       output.value=incomplete?'待补资料':bid===null?'待填整批拍卖价':missing?'暂估 '+format(cost):format(cost);
-      const revenue=item.price*item.qty;
       const profit=cost!==null&&count>0&&item.price!==null&&rate!==null&&shipping!==null&&extra!==null
-        ?revenue-(cost+unitFee(item.price)+shipping)*item.qty-Math.round(extra*item.qty/count):null;
+        ?item.price-cost-unitFee(item.price)-shipping-Math.round(extra/count):null;
       const profitField=item.line.querySelector('[data-auction-line-profit]');
       profitField.value=profit===null?'—':(profit>0?'+':'')+(profit/100).toFixed(2);
       profitField.classList.toggle('order-profit-gain',profit>0);
       profitField.classList.toggle('order-profit-loss',profit<0);
-      item.line.querySelector('[data-auction-line-margin]').value=profit!==null&&revenue>0
-        ?(profit*100/revenue).toFixed(1)+'%':'—';
+      item.line.querySelector('[data-auction-line-margin]').value=profit!==null&&item.price>0
+        ?(profit*100/item.price).toFixed(1)+'%':'—';
     }
     const priced=count!==null&&items.every(item=>item.price!==null);
     const sales=priced?items.reduce((sum,item)=>sum+item.price*item.qty,0):null;
