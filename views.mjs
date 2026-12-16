@@ -20,7 +20,7 @@ const date=(label='日期',value=today())=>field(label,'day','date',value,'requi
 const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
 const card=(title,body,className='')=>`<section${className?` class="${className}"`:''}><h2>${title}</h2>${body}</section>`;
-const row=(values,{stockUnits,className,category,hidden}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${className?` class="${h(className)}"`:''}${category?` data-purchase-category="${h(category)}"`:''}${hidden?' hidden':''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
+const row=(values,{stockUnits,className,category,stockCategory,hidden}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${stockCategory?` data-stock-category="${h(stockCategory)}"`:''}${className?` class="${h(className)}"`:''}${category?` data-purchase-category="${h(category)}"`:''}${hidden?' hidden':''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
 const table=(headers,rows)=>rows.length?`<div class="scroll"><table><thead><tr>${headers.map(x=>'<th>'+x+'</th>').join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`:'<p class="empty">暂无记录</p>';
 const repeat=fields=>`<div class="items"><div class="line">${fields}<button type="button" class="secondary" data-remove>移除</button></div></div><button type="button" class="secondary" data-add>添加一行</button>`;
 const link=(id,label)=>`<a href="/orders/${id}">${h(label)}</a>`;
@@ -59,6 +59,10 @@ function purchaseSerial(note) {
   return text.match(/^SN\s*(?:码)?\s*[:：]\s*([A-Z0-9-]+)$/i)?.[1]
     ??text.match(/^(?=[A-Z0-9]*\d)[A-Z0-9]{14}$/i)?.[0];
 }
+function quantityBars(entries) {
+  const max=entries.reduce((largest,[,qty])=>Math.max(largest,qty),0);
+  return entries.map(([label,qty])=>`<div class="purchase-type-chart-row"><span>${h(label)}</span><b data-stock-width="${max?qty/max*100:0}"></b><em>${qty} 件</em></div>`).join('')||'<span>—</span>';
+}
 export function inventory() {
   const serials=new Map();
   for(const record of all(`SELECT b.id AS batch_id,b.product,b.purchase,b.flaws,i.note,i.functional_issue,i.return_status,i.warranty,
@@ -85,11 +89,15 @@ export function inventory() {
     COUNT(b.id) AS batch_count
     FROM products p LEFT JOIN lots b ON b.product=p.id LEFT JOIN purchases i ON i.id=b.purchase GROUP BY p.id`)
     .sort((a,b)=>a.name.localeCompare(b.name,'zh-CN')||a.sku.localeCompare(b.sku,'zh-CN',{numeric:true}));
-  const stockUnits=p=>p.available+p.held+p.inspection;
+  const stockUnits=p=>Number(p.available||0)+Number(p.held||0)+Number(p.inspection||0);
   const total=items.reduce((sum,p)=>sum+stockUnits(p),0);
+  const stockStats=new Map();
+  for(const p of items) { const label=[p.model,p.grade].filter(Boolean).join(' / ')||'未分类'; stockStats.set(label,(stockStats.get(label)||0)+stockUnits(p)); }
+  const stockEntries=[...stockStats].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN'));
+  const stockChart=quantityBars(stockEntries);
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
     '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
-    `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div>`;
+    `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div><div class="purchase-type-chart inventory-type-chart" data-stock-type-chart>${stockChart}</div>`;
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','位置','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
     return row([
@@ -99,7 +107,7 @@ export function inventory() {
     p.available,p.held,p.inspection,h(p.location),
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`+
     (p.batch_count?'':` <form class="purchase-delete" method="post" action="/inventory/${p.id}/delete" data-confirm-product-delete="${h(p.name)}"><button type="submit">删除</button></form>`)
-    ],{stockUnits:stockUnits(p)});
+    ],{stockUnits:stockUnits(p),stockCategory:[p.model,p.grade].filter(Boolean).join(' / ')||'未分类'});
   })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }
 const productPriceColors=[
@@ -256,7 +264,7 @@ export function auctionEstimate(item,blank=false) {
 }
 export function soldProducts() {
   const items=all(`SELECT o.*,l.lot,l.qty,l.cost AS line_cost,b.price AS purchase_price,
-    COALESCE(p.name,d.product_name) AS name,p.sku,i.note AS purchase_note
+    COALESCE(p.name,d.product_name,'未分类') AS name,p.model,p.grade,p.sku,i.note AS purchase_note
     FROM orders o JOIN lines l ON l.order_id=o.id
     LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
     LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN direct_shipments d ON d.order_id=o.id
@@ -289,6 +297,7 @@ export function soldProducts() {
     ${tile('快递平均成本',shippedOrders?'¥'+yuan(shippingTotal/shippedOrders):'—')}</div>`;
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
+    `<div class="purchase-type-chart inventory-type-chart" role="group" aria-label="各类别售出件数">${quantityBars(purchaseTypeStats(items))}</div>`+
     table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','服务费（1.6%）','快递费','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
       const {gross,fee,shipping,profit}=profits.get(item.id);
       const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
@@ -365,11 +374,19 @@ function purchaseRowClass(record) {
   if(record.return_status==='pending') return 'purchase-return-pending';
   if(record.functional_issue?.trim()) return 'purchase-functional-issue';
 }
+function purchaseTypeStats(records) {
+  const totals=new Map();
+  for(const record of records) {
+    const label=(record.model||record.name)+' / '+(record.grade||'未分类');
+    totals.set(label,(totals.get(label)||0)+record.qty);
+  }
+  return [...totals].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN'));
+}
 export function purchases(filter='all') {
   const modes=new Map([['all','全部'],['returns','退货商品'],['issues','待登记退货商品'],['repair','需要维修']]);
   if(!modes.has(filter)) filter='all';
   const products=all('SELECT * FROM products ORDER BY name').map(p=>[p.id,p.sku+' · '+p.name]);
-  const records=all(`SELECT b.*,p.name,p.sku,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
+  const records=all(`SELECT b.*,p.name,p.sku,p.model,p.grade,i.day,i.source,i.freight,i.note,i.functional_issue,i.warranty,i.return_status,
     EXISTS(SELECT 1 FROM lines l JOIN orders o ON o.id=l.order_id WHERE l.lot=b.id AND o.type<>'test') AS price_locked,
     EXISTS(SELECT 1 FROM lots linked JOIN lines l ON l.lot=linked.id WHERE linked.purchase=i.id) AS linked,
     (SELECT image FROM purchase_photos WHERE purchase_id=i.id ORDER BY rowid LIMIT 1) AS product_image
@@ -392,7 +409,7 @@ export function purchases(filter='all') {
     const productName=h(record.sku+' · '+record.name);
     return row([
       record.purchase,h(record.day),h(record.source),
-      `<span class="purchase-record-text purchase-product-name" data-purchase-sku="${h(record.sku)}" title="${productName}">${productName}</span>`,record.id,record.qty,
+      `<span class="purchase-record-text purchase-product-name" data-purchase-sku="${h(record.sku)}" data-purchase-category-label="${h((record.model||record.name)+' / '+(record.grade||'未分类'))}" title="${productName}">${productName}</span>`,record.id,record.qty,
       record.price_locked?`<span title="已关联普通销售，进货单价已锁定">${yuan(record.price)}</span>`:`<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${yuan(record.price)}" data-unit-price title="双击填写进货单价">${yuan(record.price)}</button>`,
       `<button type="button" class="purchase-sale-price" data-batch="${record.id}" data-price="${record.sale_price==null?'':yuan(record.sale_price)}" title="双击填写出售价格">${record.sale_price==null?'—':yuan(record.sale_price)}</button>`,
       `<span data-purchase-profit="${profit??''}" data-quantity="${record.qty}" class="${profit>0?'order-profit-gain':profit<0?'order-profit-loss':''}">${profit===null?'—':(profit>0?'+':'')+yuan(profit)}</span>`,
@@ -406,11 +423,18 @@ export function purchases(filter='all') {
       (record.linked?'':` <form class="purchase-delete" method="post" action="/purchases/${record.purchase}/delete" data-confirm-purchase-delete="${record.purchase}"><button type="submit">删除</button></form>`)
     ],{className:purchaseRowClass(record),category,hidden});
   });
+  const typeStats=purchaseTypeStats(records);
+  const maxTypeQty=Math.max(0,...typeStats.map(([,qty])=>qty));
+  const typeChart=typeStats.length?typeStats.map(([label,qty])=>`<div class="purchase-type-chart-row"><span>${h(label)}</span><b style="width:${maxTypeQty?Math.max(4,qty/maxTypeQty*100):0}%"></b><em>${qty} 件</em></div>`).join(''):'<span>—</span>';
   const toggle=`<div class="fields">${select('筛选','filter',[...modes],filter)}
     ${field('内部编号','purchase_sku','search','','placeholder="输入完整内部编号"')}
     <output class="inventory-total">共 <strong data-purchase-count>${visibleCount}</strong> 条记录</output>
     <output class="inventory-total">预估总利润 <strong data-purchase-profit-total class="${visibleProfit>0?'order-profit-gain':visibleProfit<0?'order-profit-loss':''}">¥${yuan(visibleProfit)}</strong></output>
     <output class="inventory-total">总利润率 <strong data-purchase-margin-total>${visibleSales>0?(visibleProfit*100/visibleSales).toFixed(1)+'%':'—'}</strong></output>
+    <output class="inventory-total purchase-type-totals">
+      <span data-purchase-type-totals>${typeStats.map(([label,qty])=>`${h(label)} ${qty} 件`).join('<br>')||'—'}</span>
+      <div class="purchase-type-chart" data-purchase-type-chart>${typeChart}</div>
+    </output>
     ${field('快递成本（元/单）','projected_shipping','number','15.00','min="0" step="0.01" required')}</div>`;
   const headers=['进货单','日期','货源','商品','批次','数量','单价','出售价格','预估利润','利润率','SN 码','功能问题','瑕疵','<button type="button" class="purchase-warranty-sort" data-warranty-sort>保修情况 ↕</button>','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';

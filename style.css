@@ -165,6 +165,21 @@ body.image-preview:has(.image-nav) {
 .purchase-photo-remove:has(input:checked)::before { content:"↶"; position:absolute; pointer-events:none; }
 .inventory-filters label:has([data-in-stock-only]) { display:flex; align-items:center; padding-block:8px; }
 .inventory-total { padding-block:8px; font-size:13px; color:#344e40; }
+.purchase-type-totals { flex-basis:100%; text-align:left; }
+.purchase-type-totals > span { display:none; }
+.purchase-type-chart { width:min(720px,100%); margin-top:8px; display:grid; gap:4px; }
+.inventory-type-chart { margin:0 0 12px; }
+.inventory-type-chart .purchase-type-chart-row b { min-width:0; }
+.purchase-type-chart-row { display:grid; grid-template-columns:minmax(180px,1fr) minmax(80px,2fr) 54px; align-items:center; gap:8px; font-size:12px; }
+.purchase-type-chart-row span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.purchase-type-chart-row b { display:block; justify-self:start; height:10px; border-radius:5px; background:#287255; min-width:4px; }
+.purchase-type-chart-row:nth-child(6n+1) b { background:#287255; }
+.purchase-type-chart-row:nth-child(6n+2) b { background:#3b82a0; }
+.purchase-type-chart-row:nth-child(6n+3) b { background:#b7791f; }
+.purchase-type-chart-row:nth-child(6n+4) b { background:#9b4d8b; }
+.purchase-type-chart-row:nth-child(6n+5) b { background:#c94c4c; }
+.purchase-type-chart-row:nth-child(6n) b { background:#5b6abf; }
+.purchase-type-chart-row em { font-style:normal; text-align:right; }
 .inventory-serial { padding-inline:3px; border-radius:3px; }
 .sold-product-name, .purchase-record-text {
   display:block;

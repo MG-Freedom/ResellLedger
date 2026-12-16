@@ -201,6 +201,9 @@ if(auctionEstimate) {
     showStatus('商品明细已填入。请核对名称、数量和新品价，再填写预计出售单价。');
   });
 }
+for(const bar of document.querySelectorAll('[data-stock-width]')) {
+  bar.style.width=bar.dataset.stockWidth+'%';
+}
 document.addEventListener('input',event=>{
   if(event.target.matches('input[name="tracking"]')) {
     const tracking=event.target.value.trim().toUpperCase();
@@ -223,6 +226,23 @@ document.addEventListener('input',event=>{
   }
   const count=section.querySelector('[data-stock-total] strong');
   if(count) count.textContent=total;
+  const chart=section.querySelector('[data-stock-type-chart]');
+  if(chart) {
+    const totals=new Map();
+    for(const row of section.querySelectorAll('tbody tr:not([hidden])')) {
+      const label=row.dataset.stockCategory||'未分类';
+      totals.set(label,(totals.get(label)||0)+Number(row.dataset.stockUnits||0));
+    }
+    const entries=[...totals].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN'));
+    const max=Math.max(0,...entries.map(([,qty])=>qty));
+    chart.replaceChildren(...entries.map(([label,qty])=>{
+      const item=document.createElement('div'); item.className='purchase-type-chart-row';
+      const name=document.createElement('span'); name.textContent=label;
+      const bar=document.createElement('b'); bar.style.width=(max?qty/max*100:0)+'%';
+      const amount=document.createElement('em'); amount.textContent=qty+' 件';
+      item.append(name,bar,amount); return item;
+    }));
+  }
 });
 function updateFulfillment() {
   const mode=document.querySelector('select[name="fulfillment"]');
@@ -464,6 +484,8 @@ if(purchaseRecords) {
   const count=purchaseRecords.querySelector('[data-purchase-count]');
   const profitTotal=purchaseRecords.querySelector('[data-purchase-profit-total]');
   const marginTotal=purchaseRecords.querySelector('[data-purchase-margin-total]');
+  const typeTotals=purchaseRecords.querySelector('[data-purchase-type-totals]');
+  const typeChart=purchaseRecords.querySelector('[data-purchase-type-chart]');
   const projectedShipping=purchaseRecords.querySelector('[name="projected_shipping"]');
   function filterPurchaseRecords() {
     const bounds=purchaseRecords.getBoundingClientRect();
@@ -475,6 +497,7 @@ if(purchaseRecords) {
     const sku=skuFilter.value.trim().toLowerCase();
     let profit=0;
     let salesTotal=0;
+    const totals=new Map();
     const shippingDifference=projectedShipping.validity.valid
       ?Math.round(projectedShipping.valueAsNumber*100)-Math.round(Number(projectedShipping.defaultValue)*100):0;
     for(const row of rows) {
@@ -492,6 +515,8 @@ if(purchaseRecords) {
         ?(estimate*100/sales).toFixed(1)+'%':'—';
       if(!row.hidden) {
         visible++;
+        const skuLabel=row.querySelector('[data-purchase-category-label]').dataset.purchaseCategoryLabel;
+        totals.set(skuLabel,(totals.get(skuLabel)||0)+Number(cell.dataset.quantity));
         profit+=estimate??0;
         salesTotal+=sales;
       }
@@ -499,6 +524,21 @@ if(purchaseRecords) {
     count.textContent=visible;
     profitTotal.textContent='¥'+(profit/100).toFixed(2);
     marginTotal.textContent=salesTotal>0?(profit*100/salesTotal).toFixed(1)+'%':'—';
+    if(typeTotals) {
+      typeTotals.style.whiteSpace='pre-line';
+      typeTotals.textContent=[...totals].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN')).map(([label,qty])=>`${label} ${qty} 件`).join('\n')||'—';
+    }
+    if(typeChart) {
+      const entries=[...totals].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN'));
+      const max=Math.max(0,...entries.map(([,qty])=>qty));
+      typeChart.replaceChildren(...entries.map(([label,qty])=>{
+        const row=document.createElement('div'); row.className='purchase-type-chart-row';
+        const name=document.createElement('span'); name.textContent=label;
+        const bar=document.createElement('b'); bar.style.width=(max?Math.max(4,qty/max*100):0)+'%';
+        const amount=document.createElement('em'); amount.textContent=qty+' 件';
+        row.append(name,bar,amount); return row;
+      }));
+    }
     profitTotal.classList.toggle('order-profit-gain',profit>0);
     profitTotal.classList.toggle('order-profit-loss',profit<0);
     if(empty) empty.hidden=visible>0;
