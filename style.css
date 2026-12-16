@@ -187,6 +187,7 @@ body.image-preview:has(.image-nav) {
   overflow:hidden;
   text-overflow:ellipsis;
 }
+.sold-product-name { max-width:min(200px, 48vw); }
 .purchase-record-text { max-width:168px; }
 .official-products tbody tr:nth-child(even) { background:#f2f6f2; }
 .purchase-issue-text { max-width:124px; }
