@@ -130,10 +130,15 @@ export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCo
 export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.purchase,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
 export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
 export const shipmentCost=(line,batch)=>line.qty*batch.price+Math.round(line.qty*batch.allocation/batch.batch_qty);
+export function batchIssue(batch) {
+  return [batch.return_status==='repair'?'需要维修':'',batch.functional_issue?.trim()].filter(Boolean).join(' · ');
+}
 function checkSaleBatch(lot) {
-  const batch=one('SELECT p.return_status FROM lots b JOIN purchases p ON p.id=b.purchase WHERE b.id=?',lot);
+  const batch=one('SELECT p.return_status,p.functional_issue FROM lots b JOIN purchases p ON p.id=b.purchase WHERE b.id=?',lot);
   check(batch,'商品批次不存在');
   check(!['pending','returned'].includes(batch.return_status),'批次 '+lot+' 已登记进货退货，请更换商品批次');
+  const issue=batchIssue(batch);
+  check(!issue,'批次 '+lot+' '+issue+'，请更换商品批次');
 }
 function stock(lot,available,held,inspection,reason,day=today()) {
   const result = run('UPDATE lots SET available=available+?,held=held+?,inspection=inspection+? WHERE id=? AND available+?>=0 AND held+?>=0 AND inspection+?>=0',available,held,inspection,lot,available,held,inspection);

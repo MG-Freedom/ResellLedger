@@ -1,5 +1,6 @@
 import { purchaseReturnStatuses, purchasePhotos, listOrders, all, today, order, lines, shipmentCost, projectedPurchaseProfit, returns, report, reportRange, reportPeriods, inventoryValue, inventoryAt, directPlatforms, testShippingCost, beijingMinute } from './ledger.mjs';
 
+import { batchIssue } from './ledger.mjs';
 export const escape = (value='') => String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const h=escape;
 const yuan=n=>(Number(n??0)/100).toFixed(2);
@@ -17,7 +18,7 @@ const field=(label,name,type='text',value='',attributes='')=>`<label>${label}<in
 const amount=(label,name,value=0)=>field(label,name,'number',yuan(value),'min="0" step="0.01"');
 const qty=(value=1)=>field('数量','qty','number',value,'min="1" required');
 const date=(label='日期',value=today())=>field(label,'day','date',value,'required');
-const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}>${h(title)}</option>`).join('')}</select></label>`;
+const select=(label,name,options,current,required=true)=>`<label>${label}<select name="${name}"${required?' required':''}>${options.map(([value,title,serial,issue])=>`<option value="${h(value)}" ${String(value)===String(current)?'selected':''}${serial?` data-serial="${h(serial)}"`:''}${issue?' disabled':''}>${h(title)}${issue?' · '+h(issue):''}</option>`).join('')}</select></label>`;
 const form=(action,content,button,attributes='')=>`<form method="post" action="${action}" ${attributes}><div class="fields">${content}</div><button>${button}</button></form>`;
 const card=(title,body,className='')=>`<section${className?` class="${className}"`:''}><h2>${title}</h2>${body}</section>`;
 const row=(values,{stockUnits,className,category,stockCategory,hidden}={})=>`<tr${stockUnits===undefined?'':` data-stock-units="${stockUnits}"`}${stockCategory?` data-stock-category="${h(stockCategory)}"`:''}${className?` class="${h(className)}"`:''}${category?` data-purchase-category="${h(category)}"`:''}${hidden?' hidden':''}>`+values.map(value=>'<td>'+value+'</td>').join('')+'</tr>';
@@ -505,12 +506,12 @@ function orderTable(items,showDeadline=false) {
   }));
 }
 export function ordersPage() {
-  const lots=all(`SELECT b.*,p.sku,p.name,p.grade,i.note FROM lots b JOIN products p ON p.id=b.product
+  const lots=all(`SELECT b.*,p.sku,p.name,p.grade,i.note,i.functional_issue,i.return_status FROM lots b JOIN products p ON p.id=b.product
     JOIN purchases i ON i.id=b.purchase WHERE i.return_status NOT IN ('pending','returned') ORDER BY (b.available>0) DESC,b.id DESC`);
   const options=lots.map(b=>[
     b.id,
     [b.name,b.sku,b.grade?.trim()||'成色未登记',`批次 ${b.id}（可售 ${b.available}）`].join(' · '),
-    purchaseSerial(b.note)
+    purchaseSerial(b.note),batchIssue(b)
   ]);
   const hasStock=options.length>0;
   const modes=hasStock?[['stock','库存发货'],['direct','平台直发']]:[['direct','平台直发']];
@@ -536,13 +537,13 @@ export function orderPage(id) {
   if(!o.platform && o.status!=='cancelled') {
     const used=new Set(detail.map(line=>line.lot));
     const physicalReturns=new Set(returns(id).filter(entry=>entry.qty>0).map(entry=>entry.line));
-    const batches=all(`SELECT b.id,b.available,p.sku,p.name,i.day FROM lots b
+    const batches=all(`SELECT b.id,b.available,p.sku,p.name,i.day,i.functional_issue,i.return_status FROM lots b
       JOIN products p ON p.id=b.product JOIN purchases i ON i.id=b.purchase WHERE i.return_status NOT IN ('pending','returned') ORDER BY b.id DESC`);
     const replacements=detail.filter(line=>line.lot&&!physicalReturns.has(line.id)).map(line=>{
       const options=batches.filter(batch=>!used.has(batch.id) &&
         (o.type!=='sale'||(!o.shipped||batch.day<=o.shipped) &&
           ((o.status!=='pending'&&!o.shipped)||batch.available>=line.qty)))
-        .map(batch=>[batch.id,`${batch.sku} · ${batch.name} · 批次 ${batch.id}（可售 ${batch.available}）`]);
+        .map(batch=>[batch.id,`${batch.sku} · ${batch.name} · 批次 ${batch.id}（可售 ${batch.available}）`,null,batchIssue(batch)]);
       return '<p>'+h(line.sku+' · '+line.name)+' · 批次 '+line.lot+'</p>'+
         (options.length?action('replace',`<input type="hidden" name="line" value="${line.id}">`+
           select('新商品批次','lot',[['','请选择批次'],...options]),'保存更换'):'<p>暂无可更换批次。</p>');
