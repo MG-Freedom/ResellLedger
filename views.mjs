@@ -506,7 +506,7 @@ function orderTable(items,showDeadline=false) {
 }
 export function ordersPage() {
   const lots=all(`SELECT b.*,p.sku,p.name,p.grade,i.note FROM lots b JOIN products p ON p.id=b.product
-    LEFT JOIN purchases i ON i.id=b.purchase ORDER BY (b.available>0) DESC,b.id DESC`);
+    JOIN purchases i ON i.id=b.purchase WHERE i.return_status NOT IN ('pending','returned') ORDER BY (b.available>0) DESC,b.id DESC`);
   const options=lots.map(b=>[
     b.id,
     [b.name,b.sku,b.grade?.trim()||'成色未登记',`批次 ${b.id}（可售 ${b.available}）`].join(' · '),
@@ -537,7 +537,7 @@ export function orderPage(id) {
     const used=new Set(detail.map(line=>line.lot));
     const physicalReturns=new Set(returns(id).filter(entry=>entry.qty>0).map(entry=>entry.line));
     const batches=all(`SELECT b.id,b.available,p.sku,p.name,i.day FROM lots b
-      JOIN products p ON p.id=b.product JOIN purchases i ON i.id=b.purchase ORDER BY b.id DESC`);
+      JOIN products p ON p.id=b.product JOIN purchases i ON i.id=b.purchase WHERE i.return_status NOT IN ('pending','returned') ORDER BY b.id DESC`);
     const replacements=detail.filter(line=>line.lot&&!physicalReturns.has(line.id)).map(line=>{
       const options=batches.filter(batch=>!used.has(batch.id) &&
         (o.type!=='sale'||(!o.shipped||batch.day<=o.shipped) &&

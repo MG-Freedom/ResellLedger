@@ -130,6 +130,11 @@ export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCo
 export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.purchase,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
 export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
 export const shipmentCost=(line,batch)=>line.qty*batch.price+Math.round(line.qty*batch.allocation/batch.batch_qty);
+function checkSaleBatch(lot) {
+  const batch=one('SELECT p.return_status FROM lots b JOIN purchases p ON p.id=b.purchase WHERE b.id=?',lot);
+  check(batch,'商品批次不存在');
+  check(!['pending','returned'].includes(batch.return_status),'批次 '+lot+' 已登记进货退货，请更换商品批次');
+}
 function stock(lot,available,held,inspection,reason,day=today()) {
   const result = run('UPDATE lots SET available=available+?,held=held+?,inspection=inspection+? WHERE id=? AND available+?>=0 AND held+?>=0 AND inspection+?>=0',available,held,inspection,lot,available,held,inspection);
   check(result.changes,'库存不足或状态已经变更');
@@ -270,7 +275,10 @@ export function createOrder(form) {
     const cost=money(required(form.get('direct_cost')));
     run('INSERT INTO lines(order_id,qty,cost) VALUES (?,?,?)',id,integer(form.get('direct_qty'),1),cost);
   } else {
-    lots.forEach((lot,i)=>run('INSERT INTO lines(order_id,lot,qty) VALUES (?,?,?)',id,integer(lot,1),integer(quantities[i],1)));
+    lots.forEach((lot,i)=>{
+      checkSaleBatch(integer(lot,1));
+      run('INSERT INTO lines(order_id,lot,qty) VALUES (?,?,?)',id,integer(lot,1),integer(quantities[i],1));
+    });
   }
   if(form.get('confirm')) changeOrder(id,'confirm',form);
   return id;
@@ -308,6 +316,7 @@ export function changeOrder(id,action,form) {
     check(!returns(id).some(entry=>entry.line===line.id&&entry.qty>0),'已有实物退货记录的商品不能更换批次');
     const batch=one('SELECT b.*,b.qty AS batch_qty,p.day FROM lots b JOIN purchases p ON p.id=b.purchase WHERE b.id=?',lot);
     check(batch,'商品批次不存在');
+    checkSaleBatch(lot);
     let cost=0;
     const reason='更换订单商品 '+item.number;
     if(usesStock&&item.shipped) {
@@ -332,7 +341,10 @@ export function changeOrder(id,action,form) {
     audit('订单',id,'修改下单时间 '+[item.day,item.ordered_time].filter(Boolean).join(' ')+' → '+day+' '+time);
   } else if(action==='confirm') {
     check(item.status==='draft','只有待确认订单可以确认');
-    if(usesStock) for(const line of lines(id)) stock(line.lot,-line.qty,line.qty,0,'确认订单 '+item.number);
+    if(usesStock) for(const line of lines(id)) {
+      checkSaleBatch(line.lot);
+      stock(line.lot,-line.qty,line.qty,0,'确认订单 '+item.number);
+    }
     updateStatus('pending');
   } else if(action==='cancel') {
     check(['draft','pending'].includes(item.status),'只有未发货订单可以取消');
@@ -353,6 +365,7 @@ export function changeOrder(id,action,form) {
     const values=[day,carrier,tracking,freight,payer,fromList?item.subsidy:money(form.get('subsidy')),fromList?item.shipping_note:form.get('note')];
     if(item.status==='pending') {
       if(usesStock) for(const line of lines(id)) {
+        checkSaleBatch(line.lot);
         stock(line.lot,0,-line.qty,0,'发货 '+item.number,day);
         const cost=shipmentCost(line,line);
         run('UPDATE lines SET cost=? WHERE id=?',cost,line.id);
@@ -379,6 +392,7 @@ export function changeOrder(id,action,form) {
     if(item.type===type) return;
     const reason=item.shipped?required(form.get('reason')):form.get('reason');
     const direction=type==='sale'?-1:1;
+    if(type==='sale'&&!item.platform) for(const line of lines(id)) checkSaleBatch(line.lot);
     if(!item.platform && item.shipped) {
       check(!returns(id).some(r=>r.qty>0),'已有实物退货记录的订单不能修改类型');
       for(const line of lines(id)) {
