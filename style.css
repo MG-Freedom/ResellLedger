@@ -267,3 +267,5 @@ html:has(#purchase-records) {
   overflow-anchor:none;
   scrollbar-gutter:stable;
 }
+.inventory-overview :is(th,td):last-child { position:sticky; right:0; z-index:1; box-shadow:-1px 0 #e6ece5; }
+.inventory-overview td:last-child { background:#fff; }

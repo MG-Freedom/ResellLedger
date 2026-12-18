@@ -99,17 +99,17 @@ export function inventory() {
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
     '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
     `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div><div class="purchase-type-chart inventory-type-chart" data-stock-type-chart>${stockChart}</div>`;
-  return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','位置','操作'],items.map(p=>{
+  return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
     return row([
     (p.image?`<a href="/image-preview/${h(p.image)}"><img class="thumb" src="/images/${h(p.image)}" alt=""></a> `:'')+h(p.name),h(p.sku),
     records.map(record=>record.link).join('<br>')||'—',records.map(record=>record.warranty).join('<br>')||'—',
     h([p.model,p.grade].filter(Boolean).join(' / ')),records.map(record=>record.flaws).join('<br>')||'—',
-    p.available,p.held,p.inspection,h(p.location),
+    p.available,p.held,p.inspection,
     `<a href="/inventory/${p.id}/edit" aria-label="编辑 ${h(p.name)}">编辑</a>`+
     (p.batch_count?'':` <form class="purchase-delete" method="post" action="/inventory/${p.id}/delete" data-confirm-product-delete="${h(p.name)}"><button type="submit">删除</button></form>`)
     ],{stockUnits:stockUnits(p),stockCategory:[p.model,p.grade].filter(Boolean).join(' / ')||'未分类'});
-  })))+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
+  })),'inventory-overview')+card('登记商品',productForm('/inventory',{},[...new Set(items.map(p=>p.name))].sort((a,b)=>a.localeCompare(b,'zh-CN')))));
 }
 const productPriceColors=[
   [/粉/,'pink'],[/紫/,'purple'],[/红/,'red'],[/黄/,'yellow'],

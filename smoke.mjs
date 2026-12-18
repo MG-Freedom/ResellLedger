@@ -120,7 +120,8 @@ try {
   assert.equal(await post('/inventory/1/edit',{sku:'A2',name:'更新商品',location:'货架 B'}),'/inventory');
   const edited=await get('/inventory');
   assert.ok(edited.includes(image));
-  assert.match(edited,/更新商品.*A2.*<td>3<\/td><td>0<\/td><td>0<\/td>.*货架 B/);
+  assert.match(edited,/更新商品.*A2.*<td>3<\/td><td>0<\/td><td>0<\/td><td><a href="\/inventory\/1\/edit"/);
+  assert.doesNotMatch(edited,/<th>位置<\/th>|<td>货架 B<\/td>/);
   assert.match(await get(sale),/更新商品/);
   assert.equal(await post('/inventory/1/edit',{sku:'A2',name:'更新商品',location:'货架 B',remove_image:'on'}),'/inventory');
   assert.ok(!(await get('/inventory')).includes(image));
