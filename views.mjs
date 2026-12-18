@@ -649,15 +649,21 @@ export function reports(range,type) {
     amounts.push(tile('刷单总成本','¥'+yuan(metrics(testEntries,'shipping')+metrics(testEntries,'fee'))));
   }
   const query=new URLSearchParams({period,type});
+  const detailCols=cols.map(column=>{
+    if(column[0]==='sales' && type!=='test') return ['cost','商品成本'];
+    if(column[0]==='cost') return ['sales','成交额'];
+    return column;
+  });
   if(period==='custom') {
     query.set('start',start);
     query.set('end',end);
   }
   return layout('经营报表',card('筛选',`<form method="get" action="/reports" data-report-filter><div class="fields">${select('日期范围','period',reportPeriods,period)}${select('订单类型','type',type==='sale'?[['all','全部'],...types]:[['all','全部'],types[1]],type)}<div class="fields" data-custom-dates>${field('开始日期','start','date',start||today())}${field('结束日期','end','date',end||today())}</div><a class="button secondary" href="/export?${h(query.toString())}">导出 CSV</a></div></form>`)+
-    `<div class="tiles report-summary">${amounts.join('')}</div>`+card('报表明细',table(['订单','日期','事项',...cols.map(c=>c[1])],entries.map(e=>row([
-      link(e.id,e.number),h(e.day),e.label,...cols.map(([key])=>{
+    `<div class="tiles report-summary">${amounts.join('')}</div>`+card('报表明细',table(['订单','日期','事项',...detailCols.map(c=>c[1])],entries.map(e=>row([
+      link(e.id,e.number),h(e.day),e.label,...detailCols.map(([key])=>{
         const value=e[key]??0;
         if(key==='qty') return value;
+        if((key==='shipping'||key==='fee') && value>0) return `<span class="order-profit-loss">${yuan(-value)}</span>`;
         if(key!=='profit'||value===0) return yuan(value);
         return `<span class="${value>0?'order-profit-gain':'order-profit-loss'}">${value>0?'+':''}${yuan(value)}</span>`;
       })
