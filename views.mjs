@@ -58,7 +58,7 @@ const copySerialButton=serial=>copyValueButton(serial,' SN 码');
 function purchaseSerial(note) {
   const text=note?.trim()??'';
   return text.match(/^SN\s*(?:码)?\s*[:：]\s*([A-Z0-9-]+)$/i)?.[1]
-    ??text.match(/^(?=[A-Z0-9]*\d)[A-Z0-9]{14}$/i)?.[0];
+    ??text.match(/^(?=[A-Z0-9]*\d)[A-Z0-9]{14,16}$/i)?.[0];
 }
 function quantityBars(entries) {
   const max=entries.reduce((largest,[,qty])=>Math.max(largest,qty),0);
