@@ -270,7 +270,7 @@ export function soldProducts() {
     LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
     LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN direct_shipments d ON d.order_id=o.id
     WHERE o.type='sale' AND (o.status IN ('pending','shipped') OR o.completed IS NOT NULL)
-    ORDER BY COALESCE(o.completed,o.shipped,o.day) DESC,o.id DESC,l.id`);
+    ORDER BY o.shipped DESC,o.shipped_time DESC,o.id DESC,l.id`);
   const orderAmounts=new Map(items.map(item=>[item.id,item.amount]));
   const profits=new Map();
   let shippedOrders=0;
@@ -299,7 +299,7 @@ export function soldProducts() {
   return layout('已出售商品',summary+card('销售商品',
     '<p><a href="/inventory">返回商品库存</a></p>'+
     `<div class="purchase-type-chart inventory-type-chart" role="group" aria-label="各类别售出件数">${quantityBars(purchaseTypeStats(items))}</div>`+
-    table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','服务费（1.6%）','快递费','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
+table(['商品','内部编号','批次','SN 码','数量','单价','订单金额','服务费','快递费','预估利润','利润率','发货日期','成交日期','订单','状态'],items.map(item=>{
       const {gross,fee,shipping,profit}=profits.get(item.id);
       const color=profit>0?'order-profit-gain':profit<0?'order-profit-loss':'';
       return row([
@@ -453,7 +453,7 @@ function orderProfit(o,cost) {
     const refunds=returns(o.id).reduce((total,r)=>total+r.refund+r.freight,0);
     return {gross,fee:0,shipping,profit:gross-shipping-refunds};
   }
-  const fee=o.completed?o.fee:Math.round(gross*16/1000);
+  const fee=o.completed?o.fee:Math.round(gross*o.fee_permille/1000);
   const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
     .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
   return {gross,fee,shipping,profit:(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales};
@@ -505,6 +505,11 @@ function orderTable(items,showDeadline=false) {
     ]);
   }));
 }
+function feeFields(selected=['base','shop','worry']) {
+  return '<input type="hidden" name="fee_options" value="1">'+
+    [['base','基础服务费 0.6%'],['shop','鱼小铺 1%'],['worry','无忧卖 1%'],['fast','加速无忧卖 1.5%']].map(([key,label])=>
+      `<label class="checkbox"><input type="checkbox" name="fee_item" value="${key}" ${selected.includes(key)?'checked':''}>${label}</label>`).join('');
+}
 export function ordersPage() {
   const lots=all(`SELECT b.*,p.sku,p.name,p.grade,i.note,i.functional_issue,i.return_status FROM lots b JOIN products p ON p.id=b.product
     JOIN purchases i ON i.id=b.purchase WHERE i.return_status NOT IN ('pending','returned') ORDER BY (b.available>0) DESC,b.id DESC`);
@@ -515,6 +520,7 @@ export function ordersPage() {
   ]);
   const hasStock=options.length>0;
   const modes=hasStock?[['stock','库存发货'],['direct','平台直发']]:[['direct','平台直发']];
+  const feeOptions=feeFields();
   const stockFields=hasStock?'<fieldset class="fulfillment" data-fulfillment="stock">'+repeat(select('商品批次','lot',options)+qty())+'</fieldset>':'';
   const directFields='<fieldset class="fulfillment" data-fulfillment="direct"'+(hasStock?' hidden disabled':'')+'><div class="line">'+
     select('采购平台','platform',directPlatforms.map(name=>[name,name]))+field('采购单号','supplier_number')+
@@ -524,7 +530,7 @@ export function ordersPage() {
     field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、SN 码、类型、买家、状态" style="width:min(330px, 100%)"')+
     select('订单类型','order_type_filter',[['all','全部'],...types],'all')+'</div>'+
     '<div class="order-list">'+orderTable(listOrders(),true)+'</div>')+
-    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
+    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+feeOptions+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
 }
 export function orderPage(id) {
   const o=order(id);
@@ -534,6 +540,11 @@ export function orderPage(id) {
   const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 平台服务费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
     (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
     (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
+  if(o.status!=='cancelled') {
+    const legacy={0:[],6:['base'],10:['shop'],15:['fast'],16:['base','shop'],20:['shop','worry'],21:['base','fast'],25:['shop','fast'],26:['base','shop','worry'],31:['base','shop','fast']};
+    const selected=o.fee_items?.split(',')??legacy[o.fee_permille];
+    sections.push(card('平台服务费',action('fees',feeFields(selected),'保存服务费')));
+  }
   if(!o.platform && o.status!=='cancelled') {
     const used=new Set(detail.map(line=>line.lot));
     const physicalReturns=new Set(returns(id).filter(entry=>entry.qty>0).map(entry=>entry.line));

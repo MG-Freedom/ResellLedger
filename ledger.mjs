@@ -263,6 +263,14 @@ function kind(type) {
   check(['sale','test'].includes(type),'无效订单类型');
   return type;
 }
+function saveOrderFees(id,form) {
+  const rates={base:6,shop:10,worry:10,fast:15};
+  const fees=form.has('fee_options')||form.has('fee_item')?form.getAll('fee_item'):['base','shop'];
+  check(fees.every(key=>Object.hasOwn(rates,key))&&new Set(fees).size===fees.length,'服务费选项无效');
+  check(!(fees.includes('worry')&&fees.includes('fast')),'两种无忧卖服务只能选择一种');
+  run('UPDATE orders SET fee_items=?,fee_permille=? WHERE id=?',fees.join(','),fees.reduce((sum,key)=>sum+rates[key],0),id);
+  run(`UPDATE orders SET fee=${platformFeeSql} WHERE id=? AND completed IS NOT NULL`,id);
+}
 export function createOrder(form) {
   const [day,time]=orderDateTime(form.get('day'));
   const fulfillment=form.get('fulfillment')??'stock';
@@ -273,6 +281,7 @@ export function createOrder(form) {
   if(!direct) check(lots.length>0 && lots.length<=100 && new Set(lots).size===lots.length,'请选择不同批次的订单明细');
   const id=Number(run('INSERT INTO orders(number,day,buyer,type,amount,buyer_freight,fee,extra,note,freight,carrier,tracking,ordered_time,sn_note) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
     required(form.get('number')),day,form.get('buyer'),kind(form.get('type')),money(form.get('amount')),money(form.get('buyer_freight')),0,money(form.get('extra')),form.get('note'),money(form.get('freight')),form.get('carrier')?.trim()||null,form.get('tracking')?.trim()||null,time,form.get('sn_note')?.trim()||null).lastInsertRowid);
+  saveOrderFees(id,form);
   if(direct) {
     const platform=form.get('platform');
     check(directPlatforms.includes(platform),'请选择采购平台');
@@ -295,7 +304,7 @@ function orderDateTime(value,message='请选择有效的下单时间') {
 function orderedBeforeShipping(day,time,shipped,shippedTime) {
   return day<shipped || (day===shipped && (!time||!shippedTime||time<=shippedTime));
 }
-const platformFeeSql='ROUND((COALESCE(amount,0)+COALESCE(buyer_freight,0))*16.0/1000)';
+const platformFeeSql='ROUND((COALESCE(amount,0)+COALESCE(buyer_freight,0))*fee_permille/1000.0)';
 export function projectedPurchaseProfit({sale_price,price,qty,allocation}) {
   if(sale_price==null) return null;
   return (sale_price-price-Math.round(sale_price*16/1000)-1500)*qty-allocation;
@@ -335,6 +344,10 @@ export function changeOrder(id,action,form) {
     }
     run('UPDATE lines SET lot=?,cost=? WHERE id=?',lot,cost,line.id);
     audit('订单',id,'更换商品批次 #'+line.lot+' → #'+lot);
+  } else if(action==='fees') {
+    check(item.status!=='cancelled','已取消订单不能修改服务费');
+    saveOrderFees(id,form);
+    audit('订单',id,'更新平台服务费');
   } else if(action==='sn') {
     run('UPDATE orders SET sn_note=? WHERE id=?',form.get('sn_note')?.trim()||null,id);
     audit('订单',id,'修改 SN 码备注');
@@ -579,6 +592,12 @@ transaction(()=>{
     db.exec("ALTER TABLE purchases ADD COLUMN return_status TEXT NOT NULL DEFAULT 'none'");
   }
   const feeMigration='uniform-platform-fee-1.6';
+  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='fee_items')) {
+    db.exec('ALTER TABLE orders ADD COLUMN fee_items TEXT');
+  }
+  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='fee_permille')) {
+    db.exec('ALTER TABLE orders ADD COLUMN fee_permille INTEGER NOT NULL DEFAULT 16');
+  }
   if(!one('SELECT name FROM migrations WHERE name=?',feeMigration)) {
     run(`UPDATE orders SET fee=${platformFeeSql} WHERE completed IS NOT NULL`);
     run('INSERT INTO migrations(name) VALUES (?)',feeMigration);

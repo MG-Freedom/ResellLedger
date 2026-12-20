@@ -257,6 +257,12 @@ document.querySelector('select[name="fulfillment"]')?.addEventListener('change',
 window.addEventListener('pageshow',updateFulfillment);
 updateFulfillment();
 const orderEntry=document.querySelector('form[action="/orders"]');
+document.addEventListener('change',({target})=>{
+  if(target.name==='fee_item' && target.checked && ['worry','fast'].includes(target.value)) {
+    const other=target.value==='worry'?'fast':'worry';
+    target.form.querySelector(`input[name="fee_item"][value="${other}"]`).checked=false;
+  }
+});
 if(orderEntry) {
   const snNote=orderEntry.elements.sn_note;
   let edited=false;
