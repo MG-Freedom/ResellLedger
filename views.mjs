@@ -436,7 +436,7 @@ export function purchases(filter='all') {
       <span data-purchase-type-totals>${typeStats.map(([label,qty])=>`${h(label)} ${qty} 件`).join('<br>')||'—'}</span>
       <div class="purchase-type-chart" data-purchase-type-chart>${typeChart}</div>
     </output>
-    ${field('快递成本（元/单）','projected_shipping','number','15.00','min="0" step="0.01" required')}</div>`;
+    ${field('快递成本（元/单）','projected_shipping','number','10.00','min="0" step="0.01" required')}${feeFields()}</div>`;
   const headers=['进货单','日期','货源','商品','批次','数量','单价','出售价格','预估利润','利润率','SN 码','功能问题','瑕疵','<button type="button" class="purchase-warranty-sort" data-warranty-sort>保修情况 ↕</button>','退货状态','操作'];
   const empty=rows.length?`<p class="empty" data-purchase-empty${visibleCount?' hidden':''}>没有符合条件的进货记录</p>`:'';
   return layout('进货管理',card('确认入库',products.length?form('/purchases',purchaseFields()+

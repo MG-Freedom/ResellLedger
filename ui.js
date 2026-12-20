@@ -260,7 +260,7 @@ const orderEntry=document.querySelector('form[action="/orders"]');
 document.addEventListener('change',({target})=>{
   if(target.name==='fee_item' && target.checked && ['worry','fast'].includes(target.value)) {
     const other=target.value==='worry'?'fast':'worry';
-    target.form.querySelector(`input[name="fee_item"][value="${other}"]`).checked=false;
+    target.closest('form,#purchase-records').querySelector(`input[name="fee_item"][value="${other}"]`).checked=false;
   }
 });
 if(orderEntry) {
@@ -506,16 +506,20 @@ if(purchaseRecords) {
     const totals=new Map();
     const shippingDifference=projectedShipping.validity.valid
       ?Math.round(projectedShipping.valueAsNumber*100)-Math.round(Number(projectedShipping.defaultValue)*100):0;
+    const rates={base:6,shop:10,worry:10,fast:15};
+    const rate=[...purchaseRecords.querySelectorAll('[name="fee_item"]:checked')].reduce((sum,input)=>sum+rates[input.value],0);
     for(const row of rows) {
       row.hidden=(filter.value!=='all'&&row.dataset.purchaseCategory!==filter.value)||
         (sku!==''&&row.querySelector('[data-purchase-sku]').dataset.purchaseSku.trim().toLowerCase()!==sku);
       const cell=row.querySelector('[data-purchase-profit]');
+      const salePrice=row.querySelector('.purchase-sale-price:not([data-unit-price])').dataset.price;
+      const unitCents=Math.round(Number(salePrice)*100);
+      const feeDifference=Math.round(unitCents*rate/1000)-Math.round(unitCents*26/1000);
       const estimate=cell.dataset.purchaseProfit===''?null:
-        Number(cell.dataset.purchaseProfit)-shippingDifference*Number(cell.dataset.quantity);
+        Number(cell.dataset.purchaseProfit)-(shippingDifference+feeDifference)*Number(cell.dataset.quantity);
       cell.textContent=estimate===null?'—':(estimate>0?'+':'')+(estimate/100).toFixed(2);
       cell.classList.toggle('order-profit-gain',estimate>0);
       cell.classList.toggle('order-profit-loss',estimate<0);
-      const salePrice=row.querySelector('.purchase-sale-price:not([data-unit-price])').dataset.price;
       const sales=Math.round(Number(salePrice)*100)*Number(cell.dataset.quantity);
       row.querySelector('[data-purchase-margin]').textContent=estimate!==null&&sales>0
         ?(estimate*100/sales).toFixed(1)+'%':'—';
@@ -553,6 +557,9 @@ if(purchaseRecords) {
   skuFilter.addEventListener('input',filterPurchaseRecords);
   projectedShipping.addEventListener('input',filterPurchaseRecords);
   purchaseRecords.addEventListener('purchase-price-updated',filterPurchaseRecords);
+  document.addEventListener('change',event=>{
+    if(purchaseRecords.contains(event.target)&&event.target.name==='fee_item') filterPurchaseRecords();
+  });
   window.addEventListener('pageshow',filterPurchaseRecords);
 }
 for(const link of document.querySelectorAll('.purchase-photo-link')) {

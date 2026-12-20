@@ -307,7 +307,7 @@ function orderedBeforeShipping(day,time,shipped,shippedTime) {
 const platformFeeSql='ROUND((COALESCE(amount,0)+COALESCE(buyer_freight,0))*fee_permille/1000.0)';
 export function projectedPurchaseProfit({sale_price,price,qty,allocation}) {
   if(sale_price==null) return null;
-  return (sale_price-price-Math.round(sale_price*16/1000)-1500)*qty-allocation;
+  return (sale_price-price-Math.round(sale_price*26/1000)-1000)*qty-allocation;
 }
 function markCompleted(id,day,message) {
   run(`UPDATE orders SET completed=?,fee=${platformFeeSql},status=CASE WHEN status='shipped' THEN 'completed' ELSE status END WHERE id=?`,day,id);
