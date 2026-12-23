@@ -138,6 +138,9 @@ try {
     supplier_number:'JD-123',direct_name:'平台商品',direct_qty:'2',direct_cost:'180',amount:'229',confirm:'on'});
   assert.match(await get(direct),/京东直发 · 采购单号 JD-123/);
   await post(direct+'/shipping',{day,carrier:'京东快递',tracking:'JD10001',payer:'seller'});
+  assert.equal(await post(direct+'/direct-name',{direct_name:'平台商品修正'}),direct);
+  assert.match(await get('/orders'),/平台商品修正/);
+  assert.match(await get(direct),/name="direct_name" value="平台商品修正"/);
   await post(direct+'/complete',{day});
   assert.ok((await get(exportSale)).includes('"DIRECT-1","'+day+'","成交","229","0","180","0","3.66","45.34"'));
   assert.match(await get('/inventory'),/<td>3<\/td><td>0<\/td><td>0<\/td>/);

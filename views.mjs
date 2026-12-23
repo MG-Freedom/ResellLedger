@@ -464,11 +464,12 @@ function orderTable(items,showDeadline=false) {
     headers.splice(-1,0,'自动确认倒计时','SN 码备注','操作');
     headers.splice(6,2,'进货成本','成交金额','利润','快递公司');
   }
-  const productName=detail=>{
+  const productName=(detail,orderId)=>{
     if(showDeadline) return [...new Set(detail.filter(line=>line.name).map(line=>{
       const name=h(line.name);
       const attrs=`class="order-product-name" title="${name}"`;
-      return line.purchase?`<a ${attrs} href="/purchases/${line.purchase}/edit?from=/orders">${name}</a>`:`<span ${attrs}>${name}</span>`;
+      const href=line.purchase?`/purchases/${line.purchase}/edit?from=/orders`:`/orders/${orderId}#direct-name`;
+      return `<a ${attrs} href="${href}">${name}</a>`;
     }))].join('<br>')||'—';
     const names=[...new Set(detail.map(line=>line.name).filter(Boolean))].join('、');
     return names?`<span class="order-product-name" title="${h(names)}">${h(names)}</span>`:'—';
@@ -492,7 +493,7 @@ function orderTable(items,showDeadline=false) {
     }
     return row([
     link(o.id,o.number)+copyValueButton(o.number,'订单号'),
-    productName(detail),
+    productName(detail,o.id),
     `<a href="/orders/${o.id}#ordered-time">${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</a>`,
     orderBadge(o.type,o.type==='sale'?'普通销售':'刷单'),
     h(o.platform?o.platform+'直发':'库存发货'),
@@ -541,6 +542,8 @@ export function orderPage(id) {
   const sections=[card('订单 '+h(o.number),`<p>${o.type==='sale'?'普通销售':'刷单'} · ${status[o.status]} · ${h([o.day,o.ordered_time].filter(Boolean).join(' '))}</p><p>成交 ¥${yuan(o.amount)} · 买家运费 ¥${yuan(o.buyer_freight)} · 卖家运费 ¥${yuan(o.payer==='buyer'?0:o.freight)} · 平台服务费 ¥${yuan(o.fee)} · 其他支出 ¥${yuan(o.extra)}</p><p>${h(o.buyer)} ${h(o.note)}</p>`+(o.platform?'<p>'+h(o.platform)+'直发 · 采购单号 '+h(o.supplier_number||'—')+'</p>':'')+table(['商品',o.platform?'来源':'批次','数量',o.platform?'采购总成本':'出库成本'],detail.map(l=>row([h(l.sku?l.sku+' · '+l.name:l.name),o.platform?h(o.platform):l.lot,l.qty,yuan(l.cost)])))+
     (o.status==='draft'?action('confirm','',o.type==='sale'&&!o.platform?'确认并占用库存':'确认订单'):'')+(['draft','pending'].includes(o.status)?action('cancel','','取消订单'):'')+
     (o.status!=='cancelled'?action('type',select('订单类型','type',types,o.type)+field('修改原因','reason','text','','placeholder="发货后修改须填写"'),'更新类型'):''))];
+  if(o.platform) sections.push('<section id="direct-name"><h2>修改直发商品名称</h2>'+
+    action('direct-name',field('商品名称','direct_name','text',detail[0]?.name,'required'),'保存商品名称')+'</section>');
   if(o.status!=='cancelled') {
     const legacy={0:[],6:['base'],10:['shop'],15:['fast'],16:['base','shop'],20:['shop','worry'],21:['base','fast'],25:['shop','fast'],26:['base','shop','worry'],31:['base','shop','fast']};
     const selected=o.fee_items?.split(',')??legacy[o.fee_permille];

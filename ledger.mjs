@@ -344,6 +344,11 @@ export function changeOrder(id,action,form) {
     }
     run('UPDATE lines SET lot=?,cost=? WHERE id=?',lot,cost,line.id);
     audit('订单',id,'更换商品批次 #'+line.lot+' → #'+lot);
+  } else if(action==='direct-name') {
+    check(item.platform,'仅直发订单可以修改直发商品名称');
+    const name=required(form.get('direct_name'));
+    run('UPDATE direct_shipments SET product_name=? WHERE order_id=?',name,id);
+    audit('订单',id,'修改直发商品名称为 '+name);
   } else if(action==='buyer-freight') {
     check(['draft','pending','shipped'].includes(item.status)&&!item.completed,'仅未成交订单可修改买家运费');
     const freight=money(required(form.get('buyer_freight')));
