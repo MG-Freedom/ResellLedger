@@ -45,6 +45,10 @@ try {
   assert.match(await get('/orders'),/卖家运费（包邮）/);
   const sale=await post('/orders',{day,number:'SALE-1',type:'sale',lot:'1',qty:'1',confirm:'on',amount:'180',freight:'10',carrier:'中通快递',tracking:'73738717039314'});
   assert.match(await get(sale),/value="中通快递" selected/);
+  assert.equal(await post(sale+'/buyer-freight',{buyer_freight:'7'}),sale);
+  assert.match(await get(sale),/name="buyer_freight" value="7\.00"/);
+  assert.equal(await post(sale+'/buyer-freight',{buyer_freight:'0'}),sale);
+  assert.match(await get(sale),/name="buyer_freight" value="0\.00"/);
   assert.match(await get(sale),/name="tracking" value="73738717039314"/);
   assert.doesNotMatch(await get(sale),/物流轨迹|刷新物流/);
   await post(sale+'/tracking',{},404);

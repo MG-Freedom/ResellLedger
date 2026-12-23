@@ -344,6 +344,12 @@ export function changeOrder(id,action,form) {
     }
     run('UPDATE lines SET lot=?,cost=? WHERE id=?',lot,cost,line.id);
     audit('订单',id,'更换商品批次 #'+line.lot+' → #'+lot);
+  } else if(action==='buyer-freight') {
+    check(['draft','pending','shipped'].includes(item.status)&&!item.completed,'仅未成交订单可修改买家运费');
+    const freight=money(required(form.get('buyer_freight')));
+    check(freight>=0,'买家运费不能小于零');
+    run('UPDATE orders SET buyer_freight=? WHERE id=?',freight,id);
+    audit('订单',id,'修改买家另付运费');
   } else if(action==='fees') {
     check(item.status!=='cancelled','已取消订单不能修改服务费');
     saveOrderFees(id,form);

@@ -545,6 +545,9 @@ export function orderPage(id) {
     const selected=o.fee_items?.split(',')??legacy[o.fee_permille];
     sections.push(card('平台服务费',action('fees',feeFields(selected),'保存服务费')));
   }
+  if(['draft','pending','shipped'].includes(o.status)&&!o.completed) {
+    sections.push(card('买家另付运费',action('buyer-freight',amount('买家另付运费（元）','buyer_freight',o.buyer_freight),'保存买家运费')));
+  }
   if(!o.platform && o.status!=='cancelled') {
     const used=new Set(detail.map(line=>line.lot));
     const physicalReturns=new Set(returns(id).filter(entry=>entry.qty>0).map(entry=>entry.line));

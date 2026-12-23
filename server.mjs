@@ -185,7 +185,7 @@ function csvCell(value) {
   return '"'+cell.replaceAll('"','""')+'"';
 }
 const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
-const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace','fees']);
+const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace','fees','buyer-freight']);
 defaultPages.set('/inventory/sold',view.soldProducts);
 defaultPages.set('/inventory/prices',view.productPrices);
 const returnActions=new Set(['add','receive','inspect','refund']);
@@ -219,7 +219,7 @@ createServer(async (request,response)=>{
     const purchaseOrigin=url.searchParams.get('from')??'';
     const purchaseReturn=purchaseEditPath&&/^\/(?:inventory(?:\/\d+\/edit)?|orders)$/.test(purchaseOrigin)
       ?purchaseOrigin:'/purchases';
-    const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+))?$/);
+    const orderPath=path.match(/^\/orders\/(\d+)(?:\/([a-z]+(?:-[a-z]+)*))?$/);
     if(request.method==='GET') {
       if(path==='/auction-estimate') {
         const selected=url.searchParams.get('template');
