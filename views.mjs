@@ -480,6 +480,7 @@ function orderTable(items,showDeadline=false) {
     return '—';
   };
   return table(headers,items.map(o=>{
+    const packages=[o,...JSON.parse(o.extra_packages??'[]')];
     const detail=lines(o.id);
     const cost=detail.reduce((total,line)=>total+(line.purchase?shipmentCost(line,line):line.cost),0);
     let profitCell='—';
@@ -497,7 +498,7 @@ function orderTable(items,showDeadline=false) {
     h(o.platform?o.platform+'直发':'库存发货'),
     orderBadge(o.status,status[o.status]),
     ...(showDeadline?[detail.length?yuan(cost):'—']:[]),
-    yuan(o.amount),...(showDeadline?[profitCell]:[]),h(o.carrier),h(o.tracking),
+    yuan(o.amount),...(showDeadline?[profitCell]:[]),packages.map(p=>h(p.carrier)).join('<br>'),packages.map(p=>h(p.tracking)).join('<br>'),
     ...(showDeadline?[o.status==='shipped'&&o.auto_complete_at
       ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—',o.sn_note?h(o.sn_note)+copyValueButton(o.sn_note,' SN 码备注'):'—']:[]),
     ...(showDeadline?[listAction(o)]:[]),
@@ -568,7 +569,9 @@ export function orderPage(id) {
   sections.push('<section id="ordered-time"><h2>修改下单时间</h2>'+
     action('ordered',field('下单时间（北京时间）','day','datetime-local',o.day+'T'+(o.ordered_time??'00:00'),'required'),'保存下单时间')+
     '</section>');
-  if(o.status==='pending'||o.shipped) sections.push(card('物流与快递成本',action('shipping',field('发货时间（北京时间）','day','datetime-local',o.shipped?o.shipped+'T'+(o.shipped_time??'23:59'):beijingMinute(),'required')+carrierSelect(o.carrier)+field('快递单号','tracking','text',o.tracking,'required')+amount('卖家实付快递成本','freight',o.freight)+select('承担方','payer',payers,o.payer)+amount('平台补贴','subsidy',o.subsidy)+field('快递备注','note','text',o.shipping_note),o.shipped?'更新物流':'确认发货')));
+  const packageRow=(p={})=>'<div class="line">'+carrierSelect(p.carrier)+field('快递单号','tracking','text',p.tracking,'required')+'<button type="button" class="secondary" data-remove>移除</button></div>';
+  const packageFields='<div class="items">'+[o,...JSON.parse(o.extra_packages??'[]')].map(packageRow).join('')+'</div><button type="button" class="secondary" data-add>添加快递</button><template>'+packageRow()+'</template>';
+  if(o.status==='pending'||o.shipped) sections.push(card('物流与快递成本',action('shipping',field('发货时间（北京时间）','day','datetime-local',o.shipped?o.shipped+'T'+(o.shipped_time??'23:59'):beijingMinute(),'required')+packageFields+amount('卖家实付快递成本（合计）','freight',o.freight)+select('承担方','payer',payers,o.payer)+amount('平台补贴','subsidy',o.subsidy)+field('快递备注','note','text',o.shipping_note),o.shipped?'更新物流':'确认发货')));
   if(o.shipped && !o.completed) {
     const countdown=o.status==='shipped'&&o.auto_complete_at?
       `<p class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}">自动确认时间（北京时间） <time datetime="${h(o.auto_complete_at)}+08:00">${h(o.auto_complete_at.replace('T',' '))}</time></p>`:'';

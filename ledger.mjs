@@ -386,6 +386,12 @@ export function changeOrder(id,action,form) {
     const freight=!fromList&&form.has('freight')?money(form.get('freight')):item.freight;
     const carrier=fromList?item.carrier:required(form.get('carrier'));
     const tracking=required(fromList?item.tracking:form.get('tracking'));
+    if(!fromList) {
+      const carriers=form.getAll('carrier'), numbers=form.getAll('tracking');
+      check(carriers.length===numbers.length,'请补全每个快递的公司和单号');
+      const extras=carriers.slice(1).map((name,index)=>({carrier:required(name),tracking:required(numbers[index+1])}));
+      run('UPDATE orders SET extra_packages=? WHERE id=?',JSON.stringify(extras),id);
+    }
     const values=[day,carrier,tracking,freight,payer,fromList?item.subsidy:money(form.get('subsidy')),fromList?item.shipping_note:form.get('note')];
     if(item.status==='pending') {
       if(usesStock) for(const line of lines(id)) {
@@ -598,6 +604,9 @@ transaction(()=>{
     db.exec("ALTER TABLE purchases ADD COLUMN return_status TEXT NOT NULL DEFAULT 'none'");
   }
   const feeMigration='uniform-platform-fee-1.6';
+  if(!all('PRAGMA table_info(orders)').some(column=>column.name==='extra_packages')) {
+    db.exec("ALTER TABLE orders ADD COLUMN extra_packages TEXT NOT NULL DEFAULT '[]'");
+  }
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='fee_items')) {
     db.exec('ALTER TABLE orders ADD COLUMN fee_items TEXT');
   }
