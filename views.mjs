@@ -499,7 +499,9 @@ function orderTable(items,showDeadline=false) {
     h(o.platform?o.platform+'直发':'库存发货'),
     orderBadge(o.status,status[o.status]),
     ...(showDeadline?[detail.length?yuan(cost):'—']:[]),
-    yuan(o.amount),...(showDeadline?[profitCell]:[]),packages.map(p=>h(p.carrier)).join('<br>'),packages.map(p=>h(p.tracking)).join('<br>'),
+    showDeadline&&['draft','pending','shipped'].includes(o.status)&&!o.completed
+      ?`<a href="/orders/${o.id}#order-amount" title="修改成交金额">${yuan(o.amount)}</a>`:yuan(o.amount),
+    ...(showDeadline?[profitCell]:[]),packages.map(p=>h(p.carrier)).join('<br>'),packages.map(p=>h(p.tracking)).join('<br>'),
     ...(showDeadline?[o.status==='shipped'&&o.auto_complete_at
       ?`<span class="order-countdown" data-order-countdown="${h(o.auto_complete_at)}" data-countdown-compact title="北京时间 ${h(o.auto_complete_at.replace('T',' '))}">${h(o.auto_complete_at.replace('T',' '))}</span>`:'—',o.sn_note?h(o.sn_note)+copyValueButton(o.sn_note,' SN 码备注'):'—']:[]),
     ...(showDeadline?[listAction(o)]:[]),
@@ -551,6 +553,8 @@ export function orderPage(id) {
   }
   if(['draft','pending','shipped'].includes(o.status)&&!o.completed) {
     sections.push(card('买家另付运费',action('buyer-freight',amount('买家另付运费（元）','buyer_freight',o.buyer_freight),'保存买家运费')));
+    sections.push('<section id="order-amount"><h2>修改成交金额</h2>'+
+      action('amount',amount('成交金额（元）','amount',o.amount),'保存成交金额')+'</section>');
   }
   if(!o.platform && o.status!=='cancelled') {
     const used=new Set(detail.map(line=>line.lot));

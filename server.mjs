@@ -185,7 +185,7 @@ function csvCell(value) {
   return '"'+cell.replaceAll('"','""')+'"';
 }
 const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
-const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace','fees','buyer-freight','direct-name']);
+const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace','fees','buyer-freight','direct-name','amount']);
 defaultPages.set('/inventory/sold',view.soldProducts);
 defaultPages.set('/inventory/prices',view.productPrices);
 const returnActions=new Set(['add','receive','inspect','refund']);

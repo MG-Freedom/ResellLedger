@@ -46,6 +46,10 @@ try {
   const sale=await post('/orders',{day,number:'SALE-1',type:'sale',lot:'1',qty:'1',confirm:'on',amount:'180',freight:'10',carrier:'中通快递',tracking:'73738717039314'});
   assert.match(await get(sale),/value="中通快递" selected/);
   assert.equal(await post(sale+'/buyer-freight',{buyer_freight:'7'}),sale);
+  assert.equal(await post(sale+'/amount',{amount:'0'}),sale);
+  assert.match(await get(sale),/name="amount" value="0\.00"/);
+  assert.equal(await post(sale+'/amount',{amount:'180'}),sale);
+  assert.match(await get(sale),/name="amount" value="180\.00"/);
   assert.match(await get(sale),/name="buyer_freight" value="7\.00"/);
   assert.equal(await post(sale+'/buyer-freight',{buyer_freight:'0'}),sale);
   assert.match(await get(sale),/name="buyer_freight" value="0\.00"/);

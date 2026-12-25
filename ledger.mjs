@@ -349,6 +349,12 @@ export function changeOrder(id,action,form) {
     const name=required(form.get('direct_name'));
     run('UPDATE direct_shipments SET product_name=? WHERE order_id=?',name,id);
     audit('订单',id,'修改直发商品名称为 '+name);
+  } else if(action==='amount') {
+    check(['draft','pending','shipped'].includes(item.status)&&!item.completed,'仅未成交订单可修改成交金额');
+    const value=money(required(form.get('amount')));
+    check(value>=0,'成交金额不能小于零');
+    run('UPDATE orders SET amount=? WHERE id=?',value,id);
+    audit('订单',id,'修改成交金额 '+(item.amount/100).toFixed(2)+' → '+(value/100).toFixed(2));
   } else if(action==='buyer-freight') {
     check(['draft','pending','shipped'].includes(item.status)&&!item.completed,'仅未成交订单可修改买家运费');
     const freight=money(required(form.get('buyer_freight')));
