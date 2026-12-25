@@ -127,7 +127,7 @@ export const listOrders=()=>all(`SELECT o.*,d.platform,${autoCompleteTime} AS au
   LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY o.id DESC`);
 export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCompleteTime} AS auto_complete_at FROM orders o
   LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?`,id);
-export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,b.purchase,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
+export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,i.warranty,b.purchase,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
 export const returns = id => all('SELECT r.*,COALESCE(p.name,d.product_name) AS name FROM returns r JOIN lines l ON l.id=r.line LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY r.id DESC',id);
 export const shipmentCost=(line,batch)=>line.qty*batch.price+Math.round(line.qty*batch.allocation/batch.batch_qty);
 export function batchIssue(batch) {

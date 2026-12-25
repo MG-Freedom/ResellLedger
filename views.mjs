@@ -572,7 +572,9 @@ export function orderPage(id) {
     });
     if(replacements.length) sections.push(card('更换商品批次',replacements.join('')));
   }
-  sections.push(card('SN 码备注',action('sn',field('SN 码备注','sn_note','text',o.sn_note),'保存 SN 码备注')));
+  const warranties=detail.map(line=>(detail.length>1&&line.lot?'批次 '+line.lot+'：':'')+h(line.warranty?.trim()||'未登记'));
+  sections.push(card('SN 码备注',action('sn',field('SN 码备注','sn_note','text',o.sn_note)+
+    '<div>保修情况<br>'+warranties.join('<br>')+'</div>','保存 SN 码备注')));
   sections.push('<section id="ordered-time"><h2>修改下单时间</h2>'+
     action('ordered',field('下单时间（北京时间）','day','datetime-local',o.day+'T'+(o.ordered_time??'00:00'),'required'),'保存下单时间')+
     '</section>');
