@@ -97,7 +97,7 @@ export function inventory() {
   const stockEntries=[...stockStats].sort((a,b)=>a[0].localeCompare(b[0],'zh-CN'));
   const stockChart=quantityBars(stockEntries);
   const filters='<div class="fields inventory-filters">'+field('搜索商品','search','search','','placeholder="名称、编号、SN 码、成色" data-search')+
-    '<label><input type="checkbox" data-in-stock-only>只显示有库存</label>'+
+    '<label><input type="checkbox" data-in-stock-only checked>只显示有库存</label>'+
     `<output class="inventory-total" data-stock-total>共 <strong>${total}</strong> 件货</output></div><div class="purchase-type-chart inventory-type-chart" data-stock-type-chart>${stockChart}</div>`;
   return layout('商品库存',card('库存概览',filters+table(['商品','内部编号','SN 码','保修情况','型号 / 成色','瑕疵描述','可售','占用','待检查','操作'],items.map(p=>{
     const records=[...(serials.get(p.id)?.values()??[])];
@@ -530,11 +530,11 @@ export function ordersPage() {
     select('采购平台','platform',directPlatforms.map(name=>[name,name]))+field('采购单号','supplier_number')+
     field('商品名称','direct_name','text','','required')+field('数量','direct_qty','number',1,'min="1" required')+
     field('采购总成本（含采购运费）','direct_cost','number','','min="0" step="0.01" required')+'</div></fieldset>';
-  return layout('订单管理',card('订单列表','<div class="fields">'+
+  const entry = card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+feeOptions+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单'));
+  return layout('订单管理',card('订单列表',entry+'<div class="fields">'+
     field('搜索订单','search','search','','data-search placeholder="订单号、商品名称、SN 码、类型、买家、状态" style="width:min(330px, 100%)"')+
     select('订单类型','order_type_filter',[['all','全部'],...types],'all')+'</div>'+
-    '<div class="order-list">'+orderTable(listOrders(),true)+'</div>')+
-    card('录入订单',form('/orders',field('闲鱼订单号','number','text','','required')+field('下单时间（北京时间）','day','datetime-local',beijingMinute(),'required')+select('订单类型','type',types)+select('发货方式','fulfillment',modes)+amount('成交金额','amount')+amount('卖家运费（包邮）','freight')+amount('买家另付运费','buyer_freight')+amount('其他直接支出','extra')+field('SN 码备注','sn_note')+carrierSelect('',true)+field('快递单号','tracking')+field('备注','note')+field('买家备注','buyer')+feeOptions+stockFields+directFields+'<label class="checkbox"><input type="checkbox" name="confirm" checked>保存时确认订单</label>','保存订单')));
+    '<div class="order-list">'+orderTable(listOrders(),true)+'</div>'));
 }
 export function orderPage(id) {
   const o=order(id);

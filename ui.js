@@ -244,6 +244,7 @@ document.addEventListener('input',event=>{
     }));
   }
 });
+document.querySelector('[data-in-stock-only]:checked')?.dispatchEvent(new Event('input',{bubbles:true}));
 function updateFulfillment() {
   const mode=document.querySelector('select[name="fulfillment"]');
   if(!mode) return;
