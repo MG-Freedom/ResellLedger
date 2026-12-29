@@ -185,7 +185,7 @@ function csvCell(value) {
   return '"'+cell.replaceAll('"','""')+'"';
 }
 const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/orders',view.ordersPage],['/after-sales',view.afterSalesPage],['/audit',view.auditPage]]);
-const orderActions=new Set(['confirm','cancel','shipping','complete','type','ordered','sn','replace','fees','buyer-freight','direct-name','amount']);
+const orderActions=new Set(['confirm','cancel','delete','shipping','complete','type','ordered','sn','replace','fees','buyer-freight','direct-name','amount']);
 defaultPages.set('/inventory/sold',view.soldProducts);
 defaultPages.set('/inventory/prices',view.productPrices);
 const returnActions=new Set(['add','receive','inspect','refund']);
@@ -335,7 +335,7 @@ createServer(async (request,response)=>{
         const fromList=['shipping','complete'].includes(action)&&form.get('from_list')==='1';
         if(fromList&&action==='complete') form.set('day',ledger.today());
         ledger.transaction(()=> (orderActions.has(action)?ledger.changeOrder:ledger.afterSales)(id,action,form));
-        return redirect(response,fromList?'/orders':'/orders/'+id);
+        return redirect(response,fromList||action==='delete'?'/orders':'/orders/'+id);
       }
     }
     send(response,404,view.layout('页面不存在','<p><a href="/">返回工作台</a></p>'));

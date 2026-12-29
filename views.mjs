@@ -70,8 +70,8 @@ export function inventory() {
     (SELECT COUNT(*) FROM returns r JOIN lines l ON l.id=r.line
       WHERE l.lot=b.id AND r.qty>0 AND r.status IN ('inspection','closed')) AS return_count
     FROM lots b JOIN purchases i ON i.id=b.purchase
-    WHERE i.return_status<>'returned' AND (b.available>0 OR b.inspection>0) ORDER BY b.id`)) {
-    const serial=purchaseSerial(record.note);
+    WHERE i.return_status<>'returned' AND (b.available>0 OR b.held>0 OR b.inspection>0) ORDER BY b.id`)) {
+    const serial=purchaseSerial(record.note)||record.note?.trim();
     if(!serial&&!record.warranty&&!record.flaws&&!record.return_count) continue;
     if(!serials.has(record.product)) serials.set(record.product,new Map());
     const productSerials=serials.get(record.product);
@@ -478,6 +478,7 @@ function orderTable(items,showDeadline=false) {
     const button=(action,label)=>`<form method="post" action="/orders/${o.id}/${action}"><button name="from_list" value="1">${label}</button></form>`;
     if(o.status==='pending'&&o.tracking?.trim()) return button('shipping','发货');
     if(o.status==='shipped'&&!o.completed) return button('complete','确认成交');
+    if(o.status==='cancelled') return `<form method="post" action="/orders/${o.id}/delete" data-confirm-order-delete="${h(o.number)}"><button>删除</button></form>`;
     return '—';
   };
   return table(headers,items.map(o=>{

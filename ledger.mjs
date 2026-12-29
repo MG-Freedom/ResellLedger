@@ -385,6 +385,13 @@ export function changeOrder(id,action,form) {
     check(['draft','pending'].includes(item.status),'只有未发货订单可以取消');
     if(item.status==='pending' && usesStock) for(const line of lines(id)) stock(line.lot,line.qty,-line.qty,0,'取消订单 '+item.number);
     updateStatus('cancelled');
+  } else if(action==='delete') {
+    check(item.status==='cancelled','只有已取消订单可以删除');
+    run('DELETE FROM order_deadlines WHERE order_id=?',id);
+    run('DELETE FROM direct_shipments WHERE order_id=?',id);
+    run('DELETE FROM lines WHERE order_id=?',id);
+    run('DELETE FROM orders WHERE id=?',id);
+    audit('订单',id,'删除已取消订单 '+item.number);
   } else if(action==='shipping') {
     const fromList=form.get('from_list')==='1';
     if(fromList) check(item.status==='pending','只有待发货订单可以从列表发货');

@@ -457,6 +457,8 @@ document.addEventListener('submit',event=>{
   const template=event.submitter?.dataset.confirmTemplateDelete;
   if(template&&!window.confirm(`确定删除模板「${template}」？此操作无法撤销。`)) event.preventDefault();
   const name=event.target.dataset.confirmProductDelete;
+  const orderNumber=event.target.dataset.confirmOrderDelete;
+  if(orderNumber&&!window.confirm(`确定删除已取消订单 ${orderNumber}？此操作无法撤销。`)) event.preventDefault();
   if(name&&!window.confirm(`确定删除商品「${name}」？此操作无法撤销。`)) event.preventDefault();
 });
 purchaseRecords?.addEventListener('submit',event=>{
