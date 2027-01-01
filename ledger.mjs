@@ -124,7 +124,7 @@ export const directPlatforms=['京东','淘宝','其他平台'];
 export const beijingMinute=(now=Date.now())=>new Date(now+8*60*60*1000).toISOString().slice(0,16);
 const autoCompleteTime="strftime('%Y-%m-%dT%H:%M',o.day||'T'||COALESCE(o.ordered_time,'23:59'),'+5 days','+10 minutes')";
 export const listOrders=()=>all(`SELECT o.*,d.platform,${autoCompleteTime} AS auto_complete_at FROM orders o
-  LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY o.id DESC`);
+  LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY o.day DESC, o.ordered_time DESC, o.id DESC`);
 export const order = id => one(`SELECT o.*,d.platform,d.supplier_number,${autoCompleteTime} AS auto_complete_at FROM orders o
   LEFT JOIN direct_shipments d ON d.order_id=o.id WHERE o.id=?`,id);
 export const lines = id => all('SELECT l.*,COALESCE(p.name,d.product_name) AS name,p.sku,i.warranty,b.purchase,b.qty AS batch_qty,b.price,b.allocation FROM lines l LEFT JOIN lots b ON b.id=l.lot LEFT JOIN purchases i ON i.id=b.purchase LEFT JOIN products p ON p.id=b.product LEFT JOIN direct_shipments d ON d.order_id=l.order_id WHERE l.order_id=? ORDER BY l.id',id);
