@@ -450,12 +450,12 @@ function orderProfit(o,cost) {
   const gross=o.amount+o.buyer_freight;
   const shipping=o.payer==='buyer'?0:o.freight;
   if(!o.completed&&['refund_open','inspection','refunded'].includes(o.status)) {
-    const refunds=returns(o.id).reduce((total,r)=>total+r.refund+r.freight,0);
+    const refunds=returns(o.id).reduce((total,r)=>total+r.refund+r.freight-r.compensation,0);
     return {gross,fee:0,shipping,profit:gross-shipping-refunds};
   }
   const fee=o.completed?o.fee:Math.round(gross*o.fee_permille/1000);
   const afterSales=o.type==='sale'&&o.completed?returns(o.id).filter(r=>r.status==='closed')
-    .reduce((total,r)=>total+r.recovered-r.refund-r.freight,0):0;
+    .reduce((total,r)=>total+r.recovered-r.refund-r.freight+r.compensation,0):0;
   return {gross,fee,shipping,profit:(o.type==='test'?0:gross+o.subsidy-cost-o.extra)-shipping-fee+afterSales};
 }
 function orderTable(items,showDeadline=false) {
@@ -604,13 +604,14 @@ export function orderPage(id) {
 export function afterSalesPage() {
   const records=all(`SELECT r.*,o.number,o.id AS oid,o.completed,o.type,l.lot,
     o.amount+o.buyer_freight-CASE WHEN o.payer='buyer' THEN 0 ELSE o.freight END
-      -SUM(r.refund+r.freight) OVER (PARTITION BY o.id) AS retained,
+      -SUM(r.refund+r.freight-r.compensation) OVER (PARTITION BY o.id) AS retained,
     COALESCE(p.name,d.product_name) AS name
     FROM returns r JOIN lines l ON l.id=r.line JOIN orders o ON o.id=l.order_id
     LEFT JOIN lots b ON b.id=l.lot LEFT JOIN products p ON p.id=b.product
     LEFT JOIN direct_shipments d ON d.order_id=o.id ORDER BY r.id DESC`);
-  return layout('售后管理',card('售后进度',table(['订单','商品','日期','退款','退货数量','预计净留金额','进度','结果'],
+  return layout('售后管理',card('售后进度',table(['订单','商品','日期','退款','退货数量','买家退货补偿','预计净留金额','进度','结果'],
     records.map(r=>row([link(r.oid,r.number),h(r.name),h(r.day),yuan(r.refund),r.qty,
+      r.type==='sale'?form('/orders/'+r.oid+'/compensation',`<input type="hidden" name="return_id" value="${r.id}">`+amount('实收（元）','compensation',r.compensation),'保存'):'—',
       r.completed?'—':`<span class="${r.retained>0?'order-profit-gain':r.retained<0?'order-profit-loss':''}">${r.retained>0?'+':''}${Number(yuan(r.retained))}</span>`,
       ({open:'处理中',inspection:'待检查',closed:'已处理'})[r.status],h(r.result)+
       (r.status==='closed'&&r.qty===0&&r.type==='sale'&&r.lot?`<a href="/orders/${r.oid}#return-${r.id}">补登退货收货</a>`:'')])))));

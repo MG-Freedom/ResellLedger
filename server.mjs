@@ -188,7 +188,7 @@ const defaultPages=new Map([['/',view.home],['/inventory',view.inventory],['/ord
 const orderActions=new Set(['confirm','cancel','delete','shipping','complete','type','ordered','sn','replace','fees','buyer-freight','direct-name','amount']);
 defaultPages.set('/inventory/sold',view.soldProducts);
 defaultPages.set('/inventory/prices',view.productPrices);
-const returnActions=new Set(['add','receive','inspect','refund']);
+const returnActions=new Set(['add','receive','inspect','refund','compensation']);
 const host=process.env.HOST??'127.0.0.1';
 const port=Number(process.env.PORT??5179);
 
@@ -335,6 +335,7 @@ createServer(async (request,response)=>{
         const fromList=['shipping','complete'].includes(action)&&form.get('from_list')==='1';
         if(fromList&&action==='complete') form.set('day',ledger.today());
         ledger.transaction(()=> (orderActions.has(action)?ledger.changeOrder:ledger.afterSales)(id,action,form));
+        if(action==='compensation') return redirect(response,'/after-sales');
         return redirect(response,fromList||action==='delete'?'/orders':'/orders/'+id);
       }
     }

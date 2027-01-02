@@ -492,6 +492,13 @@ export function afterSales(id,action,form) {
   } else {
     const r=returns(id).find(r=>r.id===integer(form.get('return_id'),1));
     check(r,'售后单不存在');
+    if(action==='compensation') {
+      check(item.type==='sale','仅普通销售支持退货补偿');
+      const paid=money(form.get('compensation'));
+      run('UPDATE returns SET compensation=? WHERE id=?',paid,r.id);
+      audit('订单',id,'售后 #'+r.id+' 买家转账补偿更新为 '+(paid/100).toFixed(2)+' 元');
+      return;
+    }
     const line=lines(id).find(line=>line.id===r.line);
     if(action==='receive') {
       check(item.type==='sale','刷单售后仅支持退款记录');
@@ -578,7 +585,7 @@ export function report(range,type) {
         const day=refunds.reduce((latest,r)=>r.day>latest?r.day:latest,'');
         if(matches(day)) {
           const shipping=o.payer==='buyer'?0:o.freight;
-          const profit=o.amount+o.buyer_freight-shipping-refunds.reduce((total,r)=>total+r.refund+r.freight,0);
+          const profit=o.amount+o.buyer_freight-shipping-refunds.reduce((total,r)=>total+r.refund+r.freight-r.compensation,0);
           add(o,day,'未成交退款净留',{profit});
         }
       }
@@ -591,6 +598,7 @@ export function report(range,type) {
     for(const r of returns(o.id).filter(r=>r.status==='closed')) {
       const effective=r.day<o.completed?o.completed:r.day;
       if(matches(effective)) add(o,effective,'退款',{refund:r.refund,shipping:r.freight,profit:-r.refund-r.freight});
+      if(r.compensation && matches(effective)) add(o,effective,'买家退货补偿',{profit:r.compensation});
       if(r.recovered && matches(r.inspected<o.completed?o.completed:r.inspected)) add(o,r.inspected<o.completed?o.completed:r.inspected,'退货入库',{cost:-r.recovered,profit:r.recovered});
     }
   }
@@ -605,6 +613,9 @@ export function inventoryAt(day) {
 transaction(()=>{
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='shipped_time')) {
     db.exec('ALTER TABLE orders ADD COLUMN shipped_time TEXT');
+  }
+  if(!all('PRAGMA table_info(returns)').some(column=>column.name==='compensation')) {
+    db.exec('ALTER TABLE returns ADD COLUMN compensation INTEGER NOT NULL DEFAULT 0');
   }
   if(!all('PRAGMA table_info(orders)').some(column=>column.name==='sn_note')) {
     db.exec('ALTER TABLE orders ADD COLUMN sn_note TEXT');
